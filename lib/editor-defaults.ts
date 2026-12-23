@@ -29,7 +29,7 @@ $$\\begin{bmatrix} 1 & 0 & 0 \\\\ 0 & 1 & 0 \\\\ 0 & 0 & 1 \\end{bmatrix}$$
 \\end{document}`;
 
 export const WELCOME_MESSAGE =
-  "Hi! I'm your LaTeX assistant. Describe what you need, paste an image, or upload a reference file, and I'll generate the LaTeX code for you.";
+  "I can see your document, so ask me to fix something, add to it or explain an error. You can also paste or drop in a photo of your handwritten work.";
 
 export function buildMockAssistantResponse(prompt: string) {
   const trimmedPrompt = prompt.trim();

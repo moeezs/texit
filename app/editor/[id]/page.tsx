@@ -6,9 +6,11 @@ import {
   useRef,
   useEffect,
   useLayoutEffect,
-  type ChangeEvent,
+  type ClipboardEvent,
   type CSSProperties,
+  type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  useMemo,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import Link from "next/link";
@@ -17,7 +19,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import LatexRenderer from "@/components/latex-renderer";
-import CodeEditor from "@/components/code-editor";
+import CodeEditor, { type CodeEditorHandle } from "@/components/code-editor";
 import {
   ArrowUp,
   Loader2,
@@ -28,6 +30,12 @@ import {
   Plus,
   X,
 } from "lucide-react";
+import {
+  parseReply,
+  planEdit,
+  withDelimiters,
+  type Edit,
+} from "@/lib/assistant/reply";
 import { useAutosave, type SaveStatus } from "@/lib/use-autosave";
 import { WELCOME_MESSAGE } from "@/lib/editor-defaults";
 import { pdfToImages } from "@/lib/pdf-to-images";
@@ -46,16 +54,10 @@ interface ChatMessage {
   content: string;
   metadata?: {
     attachments?: { id?: string; name: string; type: string; url?: string }[];
+    /** The selected source that a reply was asked to change. */
+    replaces?: string;
   };
 }
-
-// Text, lists, headings or math that already has its own delimiters.
-const HAS_TEXT_OR_DELIMITERS =
-  /\$|\\[[(]|\\(?:(?:sub)*section|paragraph|text(?:bf|it|tt)|emph|underline|item|noindent|maketitle)\b|\\begin\{(?!(?:[pbBvV]?matrix|cases|array|aligned|gathered|split)\})|(?:^|\s)[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){2}/;
-
-/** Bare math like `x^2 + 1` only renders inside $$. */
-const toRenderable = (code: string) =>
-  HAS_TEXT_OR_DELIMITERS.test(code) ? code : `$$\n${code}\n$$`;
 
 /** Shows `code` and **bold** in the AI's plain-text sentences. */
 function FormattedText({ text }: { text: string }) {
@@ -77,7 +79,44 @@ function FormattedText({ text }: { text: string }) {
   });
 }
 
-function SnippetBox({ code }: { code: string }) {
+const EDIT_LABELS: Record<Edit["kind"], [string, string]> = {
+  insert: ["Insert", "Inserted"],
+  replace: ["Replace", "Replaced"],
+  selection: ["Replace selection", "Replaced"],
+  document: ["Replace document", "Replaced"],
+};
+
+interface Range {
+  from: number;
+  to: number;
+}
+
+function SnippetBox({
+  code,
+  find,
+  source,
+  selection,
+  onEdit,
+}: {
+  code: string;
+  find?: string;
+  source: string;
+  selection: Range;
+  onEdit: (edit: Edit) => void;
+}) {
+  const edit = useMemo(
+    () => planEdit(source, selection, code, find),
+    [source, selection, code, find],
+  );
+  const [done, setDone] = useState("");
+
+  const handleEdit = () => {
+    if (!edit) return;
+    onEdit(edit);
+    setDone(EDIT_LABELS[edit.kind][1]);
+    setTimeout(() => setDone(""), 2000);
+  };
+
   const [view, setView] = useState<"code" | "render">("render");
   const [copied, setCopied] = useState(false);
 
@@ -99,9 +138,16 @@ function SnippetBox({ code }: { code: string }) {
             ["code", "Source"],
           ]}
         />
-        <Button variant="ghost" size="sm" onClick={handleCopy}>
-          {copied ? "Copied" : "Copy"}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={handleCopy}>
+            {copied ? "Copied" : "Copy"}
+          </Button>
+          {edit || done ? (
+            <Button size="sm" onClick={handleEdit} disabled={Boolean(done)}>
+              {done || (edit && EDIT_LABELS[edit.kind][0])}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div className="overflow-x-auto px-4 py-3">
         {view === "code" ? (
@@ -109,7 +155,7 @@ function SnippetBox({ code }: { code: string }) {
             {code}
           </pre>
         ) : (
-          <LatexRenderer content={toRenderable(code)} />
+          <LatexRenderer content={withDelimiters(code)} />
         )}
       </div>
     </div>
@@ -340,6 +386,9 @@ export default function EditorPage() {
   const { saveStatus, saveNow, markSaved } = useAutosave(projectId, latexCode);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<CodeEditorHandle>(null);
+  const [selection, setSelection] = useState<Range>({ from: 0, to: 0 });
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [verticalSplitRatio, setVerticalSplitRatio] = useState(0.4);
   const isDraggingHoriz = useRef(false);
@@ -459,6 +508,8 @@ export default function EditorPage() {
 
   const handleGenerate = useCallback(async () => {
     if ((!prompt.trim() && pendingFiles.length === 0) || !projectId) return;
+    // Enter still works while a reply is on its way, and would use up another.
+    if (generating) return;
 
     const currentPrompt = prompt;
     const currentFiles = [...pendingFiles];
@@ -528,6 +579,7 @@ export default function EditorPage() {
           content: currentPrompt,
           threadId: activeThreadId || "new",
           attachmentIds: attachmentsMeta.map((a) => a.id),
+          document: { source: latexCode, ...selection },
         }),
       });
 
@@ -570,26 +622,34 @@ export default function EditorPage() {
     } finally {
       setGenerating(false);
     }
-  }, [projectId, prompt, pendingFiles, activeThreadId]);
+  }, [
+    projectId,
+    prompt,
+    pendingFiles,
+    activeThreadId,
+    generating,
+    latexCode,
+    selection,
+  ]);
 
-  const handleUploadFile = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
+  const addFiles = async (files: File[]) => {
+    if (!projectId || files.length === 0) return;
+    setErrorMessage("");
 
-      if (!file || !projectId) {
-        return;
+    const slots = MAX_ATTACHMENTS - pendingFiles.length;
+    const added: File[] = [];
+    for (const file of files) {
+      if (added.length >= slots) {
+        setErrorMessage(`You can attach up to ${MAX_ATTACHMENTS} files.`);
+        break;
       }
-
-      event.target.value = "";
-      setErrorMessage("");
-
-      let files = [file];
       if (file.type === "application/pdf") {
-        const slots = MAX_ATTACHMENTS - pendingFiles.length;
-        if (slots <= 0) return;
         try {
-          const { images, pageCount } = await pdfToImages(file, slots);
-          files = images;
+          const { images, pageCount } = await pdfToImages(
+            file,
+            slots - added.length,
+          );
+          added.push(...images);
           if (pageCount > images.length) {
             setErrorMessage(
               `Only the first ${images.length} of ${pageCount} pages were attached.`,
@@ -597,19 +657,44 @@ export default function EditorPage() {
           }
         } catch {
           setErrorMessage("Couldn't open that PDF.");
-          return;
         }
-      } else if (!resolveMimeType(file.name, file.type)) {
+      } else if (resolveMimeType(file.name, file.type)) {
+        added.push(file);
+      } else {
         setErrorMessage(
           "Only PNG, JPEG, WebP, PDF and text files are supported.",
         );
-        return;
       }
+    }
+    setPendingFiles((prev) => [...prev, ...added].slice(0, MAX_ATTACHMENTS));
+  };
 
-      setPendingFiles((prev) => [...prev, ...files].slice(0, MAX_ATTACHMENTS));
+  const handlePaste = (event: ClipboardEvent) => {
+    const files = [...event.clipboardData.files];
+    // Text copied from Word or Excel comes with a picture of itself.
+    if (!files.length || event.clipboardData.getData("text/plain")) return;
+    event.preventDefault();
+    void addFiles(files);
+  };
+
+  const dropHandlers = {
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      setDraggingFiles(true);
     },
-    [projectId, pendingFiles.length],
-  );
+    onDragLeave: (event: DragEvent) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        setDraggingFiles(false);
+      }
+    },
+    onDrop: (event: DragEvent) => {
+      setDraggingFiles(false);
+      if (!event.dataTransfer.files.length) return;
+      event.preventDefault();
+      void addFiles([...event.dataTransfer.files]);
+    },
+  };
 
   const handleThreadSwitch = async (threadId: string) => {
     if (threadId === activeThreadId) return;
@@ -740,31 +825,28 @@ export default function EditorPage() {
     document.body.style.userSelect = "none";
   };
 
-  const renderMessageContent = (content: string) => {
-    const parts = content.split(/(```(?:latex)?\n[\s\S]*?\n```)/g);
-    return parts.map((part, index) => {
-      if (part.startsWith("```")) {
-        const code = part.replace(/^```(?:latex)?\n/, "").replace(/\n```$/, "");
-
-        if (!code.trim() || code.trim() === "none" || code.trim() === "null") {
-          return null;
-        }
-
-        return <SnippetBox key={index} code={code} />;
-      }
-
-      if (!part.trim()) return null;
-
-      return (
-        <span
+  const renderReply = ({ content, metadata }: ChatMessage) =>
+    parseReply(content).map((part, index) =>
+      part.type === "code" ? (
+        <SnippetBox
           key={index}
-          className="whitespace-pre-wrap font-sans block mb-1.5"
-        >
-          <FormattedText text={part.trim()} />
-        </span>
-      );
-    });
-  };
+          code={part.code}
+          find={part.find ?? metadata?.replaces}
+          source={latexCode}
+          selection={selection}
+          onEdit={(edit) => editorRef.current?.edit(edit)}
+        />
+      ) : (
+        <p key={index} className="mb-1.5 whitespace-pre-wrap">
+          <FormattedText text={part.text} />
+        </p>
+      ),
+    );
+
+  const selectedLines =
+    selection.to > selection.from
+      ? latexCode.slice(selection.from, selection.to).trim().split("\n").length
+      : 0;
 
   return (
     <div className="grain flex h-dvh flex-col bg-background">
@@ -889,9 +971,15 @@ export default function EditorPage() {
         >
           <section
             aria-label="Assistant"
-            className="flex min-h-0 flex-col"
+            className="relative flex min-h-0 flex-col"
+            {...dropHandlers}
             style={{ height: `${verticalSplitRatio * 100}%` }}
           >
+            {draggingFiles ? (
+              <p className="font-tex pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-pen bg-sheet/95 text-xl">
+                Drop it here
+              </p>
+            ) : null}
             <div className="flex items-center justify-between px-4 pt-3 pb-1">
               <h2 className="font-tex text-lg">Assistant</h2>
               <select
@@ -924,7 +1012,7 @@ export default function EditorPage() {
               ) : (
                 messages.map((msg) =>
                   msg.role === "assistant" ? (
-                    <div key={msg.id}>{renderMessageContent(msg.content)}</div>
+                    <div key={msg.id}>{renderReply(msg)}</div>
                   ) : (
                     <div
                       key={msg.id}
@@ -1009,8 +1097,14 @@ export default function EditorPage() {
                   type="file"
                   ref={fileInputRef}
                   className="hidden"
+                  multiple
                   accept={ACCEPTED_FILES}
-                  onChange={handleUploadFile}
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])];
+                    // So that picking the same file again still counts.
+                    e.target.value = "";
+                    void addFiles(files);
+                  }}
                 />
                 <Button
                   variant="ghost"
@@ -1028,6 +1122,7 @@ export default function EditorPage() {
                   placeholder="Ask for a table, a matrix, a proof layout"
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
+                  onPaste={handlePaste}
                   className="max-h-[120px] min-h-9 flex-1 resize-none border-0 px-1.5 py-1.5 focus-visible:ring-0 md:text-[0.9375rem]"
                   rows={1}
                   onKeyDown={(e) => {
@@ -1051,6 +1146,12 @@ export default function EditorPage() {
                   <ArrowUp />
                 </Button>
               </div>
+              <p className="mt-1.5 px-1 text-xs text-muted-foreground">
+                {selectedLines
+                  ? `Asking about the ${selectedLines === 1 ? "line" : `${selectedLines} lines`} you selected. `
+                  : ""}
+                Your document is sent to Groq’s AI with each message.
+              </p>
             </div>
           </section>
 
@@ -1082,7 +1183,12 @@ export default function EditorPage() {
                   document
                 </p>
               ) : (
-                <CodeEditor value={latexCode} onChange={setLatexCode} />
+                <CodeEditor
+                  ref={editorRef}
+                  value={latexCode}
+                  onChange={setLatexCode}
+                  onSelect={setSelection}
+                />
               )}
             </div>
           </section>

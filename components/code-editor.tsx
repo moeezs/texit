@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type Ref,
+} from "react";
 import { EditorState } from "@codemirror/state";
 import {
   EditorView,
@@ -14,6 +20,7 @@ import {
 import {
   defaultKeymap,
   history,
+  isolateHistory,
   historyKeymap,
   indentWithTab,
 } from "@codemirror/commands";
@@ -72,9 +79,17 @@ function latexCompletions(context: CompletionContext) {
   };
 }
 
+export interface CodeEditorHandle {
+  /** Makes one change, which one undo takes back. */
+  edit: (change: { from: number; to: number; text: string }) => void;
+}
+
 interface CodeEditorProps {
   value: string;
   onChange: (value: string) => void;
+  /** Where the cursor or selection is. */
+  onSelect?: (selection: { from: number; to: number }) => void;
+  ref?: Ref<CodeEditorHandle>;
 }
 
 // Ink on paper, like the rest of the app. Commands are in red pen, and maths
@@ -171,14 +186,40 @@ const penHighlighting = HighlightStyle.define([
   { tag: tags.comment, color: "var(--muted-foreground)", fontStyle: "italic" },
 ]);
 
-export default function CodeEditor({ value, onChange }: CodeEditorProps) {
+export default function CodeEditor({
+  value,
+  onChange,
+  onSelect,
+  ref,
+}: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
     onChangeRef.current = onChange;
-  }, [onChange]);
+    onSelectRef.current = onSelect;
+  }, [onChange, onSelect]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      edit({ from, to, text }) {
+        const view = viewRef.current;
+        if (!view) return;
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+          annotations: isolateHistory.of("full"),
+          effects: EditorView.scrollIntoView(from, { y: "center" }),
+        });
+        // On a phone, focusing would bring up the keyboard.
+        if (window.matchMedia("(pointer: fine)").matches) view.focus();
+      },
+    }),
+    [],
+  );
 
   const openFind = useCallback(() => {
     if (viewRef.current) {
@@ -214,6 +255,10 @@ export default function CodeEditor({ value, onChange }: CodeEditorProps) {
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());
+          }
+          if (update.docChanged || update.selectionSet) {
+            const { from, to } = update.state.selection.main;
+            onSelectRef.current?.({ from, to });
           }
         }),
         EditorView.lineWrapping,
