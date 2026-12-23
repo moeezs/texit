@@ -1,7 +1,8 @@
 # Copy to .dev.vars for local development.
 # Don't put secrets in .env files: the OpenNext build packs those into the Worker.
 NEXTJS_ENV=development
-GEMINI_API_KEY=
+# Free key: https://console.groq.com/keys
+GROQ_API=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 # Generate with: openssl rand -base64 32

@@ -1,5 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { AiError, generateLatexReply, type ChatTurn } from "@/lib/ai";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import { readJson } from "@/lib/read-json";
 import { getDb } from "@/lib/db";
@@ -9,14 +10,13 @@ import {
   projectAssets,
   projects,
 } from "@/lib/db/schema";
-import { generateLatexReply, type GeminiContent } from "@/lib/gemini";
 import { getOwnedProject, listMessages, toMessage } from "@/lib/projects";
 import { MAX_ATTACHMENTS } from "@/lib/uploads";
 import { countAiRequestsThisMonth, MONTHLY_AI_LIMIT } from "@/lib/usage";
 
 type Context = RouteContext<"/api/projects/[id]/messages">;
 
-const MAX_PROMPT_CHARS = 20_000;
+const MAX_PROMPT_CHARS = 12_000;
 const HISTORY_LENGTH = 10;
 
 const fail = (error: string, status: number) =>
@@ -33,10 +33,10 @@ function findThread(ownerId: string, projectId: string, threadId: string) {
   });
 }
 
-async function askGemini(
+async function askAi(
   threadId: string,
   userMessageId: string,
-  prompt: string,
+  content: string,
   assets: (typeof projectAssets.$inferSelect)[]
 ) {
   const bucket = getCloudflareContext().env.ASSETS_BUCKET;
@@ -57,27 +57,28 @@ async function askGemini(
       assets.map(async (asset) => {
         const object = await bucket.get(asset.storagePath);
         if (!object) throw new Error(`Missing file ${asset.id}`);
-        return {
-          inlineData: {
-            data: Buffer.from(await object.arrayBuffer()).toString("base64"),
-            mimeType: asset.mimeType,
-          },
-        };
+        return { asset, data: Buffer.from(await object.arrayBuffer()) };
       })
     ),
   ]);
 
-  const history: GeminiContent[] = recent.reverse().map((message) => ({
-    role: message.role === "assistant" ? "model" : "user",
-    parts: [{ text: message.content }],
-  }));
-  // Gemini conversations have to start with the user.
-  while (history[0]?.role === "model") history.shift();
+  const images: string[] = [];
+  let prompt = content || "Turn the attached files into LaTeX.";
+  for (const { asset, data } of files) {
+    if (asset.mimeType.startsWith("image/")) {
+      images.push(`data:${asset.mimeType};base64,${data.toString("base64")}`);
+    } else {
+      prompt += `\n\nAttached file "${asset.originalFilename}":\n${data.toString("utf8")}`;
+    }
+  }
 
-  return generateLatexReply([
-    ...history,
-    { role: "user", parts: [{ text: prompt }, ...files] },
-  ]);
+  const history = recent.reverse().map(
+    (message): ChatTurn => ({
+      role: message.role === "assistant" ? "assistant" : "user",
+      content: message.content,
+    })
+  );
+  return generateLatexReply(history, prompt, images);
 }
 
 export async function POST(request: Request, context: Context) {
@@ -156,15 +157,23 @@ export async function POST(request: Request, context: Context) {
     })
     .returning();
 
-  const reply = await askGemini(
-    threadId,
-    userMessage.id,
-    content || "Please review the attached files.",
-    assets
-  ).catch((err: unknown) => {
+  let reply: string;
+  try {
+    reply = await askAi(threadId, userMessage.id, content, assets);
+  } catch (err) {
     console.error("AI reply failed:", err);
-    return "Sorry, I couldn't generate a response just now. Please try again in a moment.";
-  });
+    // Undo the message, so a failed request doesn't use up the user's limit.
+    // The editor puts the text and files back for another try.
+    await (existingThread
+      ? db.delete(chatMessages).where(eq(chatMessages.id, userMessage.id))
+      : db.delete(chatThreads).where(eq(chatThreads.id, threadId)));
+    return fail(
+      err instanceof AiError
+        ? err.message
+        : "Sorry, I couldn't generate a response just now. Please try again in a moment.",
+      503
+    );
+  }
 
   const timestamp = new Date().toISOString();
   const [[assistantMessage]] = await db.batch([

@@ -41,7 +41,7 @@ export async function POST(
 
   const mimeType = resolveMimeType(file.name, file.type);
   if (!mimeType) {
-    return fail("Only PNG, JPEG, WebP, PDF and text files are supported.", 415);
+    return fail("Only PNG, JPEG, WebP and text files are supported.", 415);
   }
 
   const storagePath = `${user.id}/${project.id}/${crypto.randomUUID()}-${sanitizeFileName(file.name)}`;

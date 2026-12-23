@@ -34,6 +34,7 @@ import {
   PanelLeftOpen
 } from "lucide-react";
 import { WELCOME_MESSAGE } from "@/lib/editor-defaults";
+import { pdfToImages } from "@/lib/pdf-to-images";
 import { resizeImage } from "@/lib/resize-image";
 import { ACCEPTED_FILES, MAX_ATTACHMENTS, resolveMimeType } from "@/lib/uploads";
 
@@ -428,7 +429,7 @@ export default function EditorPage() {
   }, [projectId, prompt, pendingFiles, activeThreadId, threads]);
 
   const handleUploadFile = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
+    async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
 
       if (!file || !projectId) {
@@ -436,17 +437,32 @@ export default function EditorPage() {
       }
 
       event.target.value = "";
-      if (!resolveMimeType(file.name, file.type)) {
+      setErrorMessage("");
+
+      let files = [file];
+      if (file.type === "application/pdf") {
+        const slots = MAX_ATTACHMENTS - pendingFiles.length;
+        if (slots <= 0) return;
+        try {
+          const { images, pageCount } = await pdfToImages(file, slots);
+          files = images;
+          if (pageCount > images.length) {
+            setErrorMessage(
+              `Only the first ${images.length} of ${pageCount} pages were attached.`
+            );
+          }
+        } catch {
+          setErrorMessage("Couldn't open that PDF.");
+          return;
+        }
+      } else if (!resolveMimeType(file.name, file.type)) {
         setErrorMessage("Only PNG, JPEG, WebP, PDF and text files are supported.");
         return;
       }
 
-      setPendingFiles((prev) => {
-        if (prev.length >= MAX_ATTACHMENTS) return prev;
-        return [...prev, file];
-      });
+      setPendingFiles((prev) => [...prev, ...files].slice(0, MAX_ATTACHMENTS));
     },
-    [projectId]
+    [projectId, pendingFiles.length]
   );
   
   const handleThreadSwitch = async (threadId: string) => {

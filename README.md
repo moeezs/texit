@@ -1,14 +1,14 @@
 # ✍️ TeXit
 
 <div align="center">
-  A modern, AI-powered LaTeX editing and sharing platform. Supercharged with Google Gemini, Cloudflare, and Next.js.
+  A modern, AI-powered LaTeX editing and sharing platform. Supercharged with Groq, Cloudflare, and Next.js.
   
   <br />
   <br />
 
 [![Next.js](https://img.shields.io/badge/Next.js-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![Cloudflare](https://img.shields.io/badge/Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
-[![Google Gemini](https://img.shields.io/badge/Google%20Gemini-8E75B2?style=for-the-badge&logo=google&logoColor=white)](https://deepmind.google/technologies/gemini/)
+[![Groq](https://img.shields.io/badge/Groq-F55036?style=for-the-badge)](https://groq.com/)
 [![CodeMirror](https://img.shields.io/badge/CodeMirror-D52228?style=for-the-badge&logo=codemirror&logoColor=white)](https://codemirror.net/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 
@@ -20,7 +20,7 @@
 
 - **📝 Real-time LaTeX Editing:** Top-tier editor experience powered by CodeMirror.
 - **👁️ Live Rendering:** Instant preview of your LaTeX documents powered by KaTeX.
-- **🤖 AI-Powered Writing:** Integrated Google Gemini API to help draft, format, and debug LaTeX code.
+- **🤖 AI-Powered Writing:** Fast open models on Groq help draft, format, and debug LaTeX code.
 - **🔒 Secure Authentication:** Google sign-in, powered by Better Auth.
 - **📂 Cloud Storage:** Save, manage, and share your `tex` projects in Cloudflare D1 and R2.
 - **📄 PDF Export:** Easily export your rendered documents to PDF from your browser.
@@ -30,7 +30,7 @@
 
 - **Frontend:** Next.js (App Router), React 19, Tailwind CSS, Radix UI
 - **Backend:** Next.js Route Handlers on Cloudflare Workers (via OpenNext), D1 with Drizzle, R2, Better Auth
-- **AI Integrations:** Gemini API
+- **AI Integrations:** Groq API (GPT-OSS for text, Qwen for images)
 - **Editor & Rendering:** CodeMirror 6, KaTeX
 
 ## 🛠️ Getting Started
@@ -83,7 +83,7 @@ The database id and site address are set in the Cloudflare dashboard, not in thi
    - Build command: `npm run build:cloudflare`
    - Deploy command: `npx opennextjs-cloudflare deploy`
    - Build variable: `D1_DATABASE_ID`
-3. In the Worker's **Settings → Variables and Secrets**, add these as secrets: `BETTER_AUTH_URL` (the site address, such as `https://example.com`), `BETTER_AUTH_SECRET` (a new value, not the local one), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GEMINI_API_KEY`.
+3. In the Worker's **Settings → Variables and Secrets**, add these as secrets: `BETTER_AUTH_URL` (the site address, such as `https://example.com`), `BETTER_AUTH_SECRET` (a new value, not the local one), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GROQ_API`.
 4. Add the custom domain under **Settings → Domains & Routes**, and add `https://<your address>/api/auth/callback/google` to the Google OAuth client.
 
 Every push to `main` then deploys automatically.
@@ -104,7 +104,7 @@ Edit `lib/db/schema.ts`, then run `npm run db:generate` and `npm run db:migrate`
 │   ├── ui/               # Base UI components (Radix/Shadcn)
 │   ├── code-editor.tsx   # CodeMirror integration
 │   └── latex-renderer.tsx# KaTeX preview
-├── lib/                  # Auth, database schema, Gemini and helpers
+├── lib/                  # Auth, database schema, AI and helpers
 ├── migrations/           # D1 database migrations
 ├── public/               # Static assets
 └── wrangler.jsonc        # Cloudflare configuration
