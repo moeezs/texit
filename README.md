@@ -76,23 +76,17 @@ Ensure you have [Node.js](https://nodejs.org/) installed along with your preferr
 
 ### Deploying to Cloudflare
 
-1. Create the database and file storage, then copy the printed database id into `wrangler.jsonc`:
+The database id and site address are set in the Cloudflare dashboard, not in this repo.
 
-   ```bash
-   npx wrangler login
-   npx wrangler d1 create texit
-   npx wrangler r2 bucket create texit-assets
-   ```
+1. Create a D1 database named `texit` and an R2 bucket named `texit-assets`. Run `migrations/0000_init.sql` on the database.
+2. Under **Workers & Pages**, create an application from this GitHub repo, named `texit`:
+   - Build command: `npm run build:cloudflare`
+   - Deploy command: `npx opennextjs-cloudflare deploy`
+   - Build variable: `D1_DATABASE_ID`
+3. In the Worker's **Settings → Variables and Secrets**, add these as secrets: `BETTER_AUTH_URL` (the site address, such as `https://example.com`), `BETTER_AUTH_SECRET` (a new value, not the local one), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GEMINI_API_KEY`.
+4. Add the custom domain under **Settings → Domains & Routes**, and add `https://<your address>/api/auth/callback/google` to the Google OAuth client.
 
-2. In `wrangler.jsonc`, set `BETTER_AUTH_URL` to the live address. Add `https://<your address>/api/auth/callback/google` to the Google OAuth client.
-3. Create the tables and deploy:
-
-   ```bash
-   npm run db:migrate:prod
-   npm run deploy
-   ```
-
-4. Add each secret with `npx wrangler secret put <NAME>`: `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `BETTER_AUTH_SECRET` (use a new value, not the local one).
+Every push to `main` then deploys automatically.
 
 ### Changing the database
 

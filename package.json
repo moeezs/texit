@@ -8,11 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview --port 5173",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply texit --local",
-    "db:migrate:prod": "wrangler d1 migrations apply texit --remote",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts --env-file .dev.vars.example"
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts --env-file .dev.vars.example",
+    "build:cloudflare": "node scripts/set-database-id.mjs && opennextjs-cloudflare build"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.1",

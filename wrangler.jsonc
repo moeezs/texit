@@ -5,15 +5,11 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "vars": {
-    // The live address. .dev.vars overrides this locally.
-    "BETTER_AUTH_URL": "https://REPLACE-WITH-YOUR-DOMAIN"
-  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "texit",
-      // Replace with the id printed by `npx wrangler d1 create texit`.
+      // Placeholder. `npm run build:cloudflare` fills in D1_DATABASE_ID.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
