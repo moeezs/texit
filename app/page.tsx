@@ -18,8 +18,8 @@ import { MONTHLY_AI_LIMIT } from "@/lib/limits";
 const examples = [
   {
     ask: "truth table for p implies q",
-    latex: `\\begin{tabular}{ccc}
-$p$ & $q$ & $p \\rightarrow q$ \\\\
+    latex: `\\begin{tabular}{c c | c}
+$p$ & $q$ & $p \\rightarrow q$ \\\\ \\hline
 T & T & T \\\\
 T & F & F \\\\
 F & T & T \\\\
@@ -150,7 +150,7 @@ export default function LandingPage() {
           <TornEdge seed={4} className="text-foreground" />
           <div className="mx-auto grid max-w-6xl gap-12 px-5 pt-14 pb-28 sm:px-8 sm:pt-20 sm:pb-40 lg:grid-cols-[3fr_2fr] lg:gap-20">
             <div>
-              <h2 className="font-tex text-4xl leading-tight text-balance sm:text-6xl sm:leading-[1.15]">
+              <h2 className="font-tex text-4xl leading-tight text-balance sm:text-5xl xl:text-[3.4rem] sm:leading-[1.15]">
                 Good for homework. <br className="hidden sm:block" />
                 Not for your thesis, yet.
               </h2>
@@ -165,14 +165,14 @@ export default function LandingPage() {
               <div>
                 <h3 className="font-tex text-2xl">Works well</h3>
                 <p className="mt-1 text-background/80">
-                  Equations, aligned derivations, matrices, tables, sections and
-                  simple lists.
+                  Equations, proofs, matrices, tables, nested lists, numbered
+                  sections, cross-references and your own commands.
                 </p>
               </div>
               <div>
                 <h3 className="font-tex text-2xl">Doesn’t work yet</h3>
                 <p className="mt-1 text-background/80">
-                  TikZ drawings, bibliographies, cross-references and extra
+                  TikZ drawings, images, bibliography files and most extra
                   packages.
                 </p>
               </div>
