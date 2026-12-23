@@ -1,124 +1,53 @@
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { readJson } from "@/lib/read-json";
+import { getDb } from "@/lib/db";
+import { projects } from "@/lib/db/schema";
 import { SAMPLE_DOCUMENT, WELCOME_MESSAGE } from "@/lib/editor-defaults";
+import {
+  cleanTitle,
+  createProject,
+  MAX_LATEX_CHARS,
+  toProject,
+} from "@/lib/projects";
 
 export async function GET() {
-  const { error, supabase, user } = await requireAuthenticatedUser();
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
-  if (error || !user) {
-    return error;
-  }
+  const rows = await getDb()
+    .select({
+      id: projects.id,
+      title: projects.title,
+      snippet: sql<string>`substr(${projects.latexContent}, 1, 180)`,
+      updatedAt: projects.updatedAt,
+      createdAt: projects.createdAt,
+    })
+    .from(projects)
+    .where(and(eq(projects.ownerId, user.id), isNull(projects.archivedAt)))
+    .orderBy(desc(projects.updatedAt));
 
-  const { data, error: queryError } = await supabase
-    .from("projects")
-    .select("id, title, latex_content, updated_at, created_at")
-    .eq("owner_id", user.id)
-    .is("archived_at", null)
-    .order("updated_at", { ascending: false });
-
-  if (queryError) {
-    return Response.json({ error: queryError.message }, { status: 500 });
-  }
-
-  const projects = (data ?? []).map((project) => ({
-    id: project.id,
-    title: project.title,
-    snippet: project.latex_content.slice(0, 180),
-    updatedAt: project.updated_at,
-    createdAt: project.created_at,
-  }));
-
-  return Response.json({ projects });
+  return Response.json({ projects: rows });
 }
 
 export async function POST(request: Request) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
-  if (error || !user) {
-    return error;
-  }
-
-  const body = await request.json().catch(() => ({}));
-  const title =
-    typeof body.title === "string" && body.title.trim()
-      ? body.title.trim()
-      : "Untitled Project";
+  const body = await readJson(request);
   const latexContent =
-    typeof body.latexContent === "string" ? body.latexContent : SAMPLE_DOCUMENT;
-
-  const { data: project, error: projectError } = await supabase
-    .from("projects")
-    .insert({
-      owner_id: user.id,
-      title,
-      latex_content: latexContent,
-      last_opened_at: new Date().toISOString(),
-    })
-    .select("id, title, latex_content, updated_at, created_at")
-    .single();
-
-  if (projectError || !project) {
-    return Response.json(
-      { error: projectError?.message ?? "Failed to create project" },
-      { status: 500 }
-    );
+    typeof body?.latexContent === "string" ? body.latexContent : SAMPLE_DOCUMENT;
+  if (latexContent.length > MAX_LATEX_CHARS) {
+    return Response.json({ error: "This document is too large." }, { status: 413 });
   }
 
-  const { data: thread, error: threadError } = await supabase
-    .from("chat_threads")
-    .insert({
-      project_id: project.id,
-      owner_id: user.id,
-      title: "Project Assistant",
-    })
-    .select("id")
-    .single();
-
-  if (threadError || !thread) {
-    return Response.json(
-      { error: threadError?.message ?? "Failed to create chat thread" },
-      { status: 500 }
-    );
-  }
-
-  const revisionPromise = supabase.from("project_revisions").insert({
-    project_id: project.id,
-    created_by: user.id,
-    source: "system",
-    latex_content: latexContent,
+  const project = await createProject({
+    ownerId: user.id,
+    title: cleanTitle(body?.title) || "Untitled Project",
+    latexContent,
+    welcome: WELCOME_MESSAGE,
     notes: "Initial project scaffold",
   });
 
-  const welcomePromise = supabase.from("chat_messages").insert({
-    thread_id: thread.id,
-    project_id: project.id,
-    user_id: user.id,
-    role: "assistant",
-    content: WELCOME_MESSAGE,
-    metadata: { seeded: true },
-  });
-
-  const [{ error: revisionError }, { error: welcomeError }] =
-    await Promise.all([revisionPromise, welcomePromise]);
-
-  if (revisionError || welcomeError) {
-    return Response.json(
-      {
-        error:
-          revisionError?.message ??
-          welcomeError?.message ??
-          "Failed to finish project setup",
-      },
-      { status: 500 }
-    );
-  }
-
-  return Response.json({
-    project: {
-      id: project.id,
-      title: project.title,
-      latexContent: project.latex_content,
-      updatedAt: project.updated_at,
-      createdAt: project.created_at,
-    },
-  });
+  return Response.json({ project: toProject(project) });
 }

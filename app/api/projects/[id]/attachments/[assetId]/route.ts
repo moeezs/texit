@@ -1,38 +1,36 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, eq } from "drizzle-orm";
 import { requireAuthenticatedUser } from "@/lib/auth";
-import { storageBucket } from "@/lib/supabase/env";
-import { redirect } from "next/navigation";
+import { getDb } from "@/lib/db";
+import { projectAssets } from "@/lib/db/schema";
 
 export async function GET(
-  request: Request,
+  _request: Request,
   context: RouteContext<"/api/projects/[id]/attachments/[assetId]">
 ) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
-  if (error || !user) {
-    return error;
-  }
+  const { id, assetId } = await context.params;
+  const asset = await getDb().query.projectAssets.findFirst({
+    where: and(
+      eq(projectAssets.id, assetId),
+      eq(projectAssets.projectId, id),
+      eq(projectAssets.ownerId, user.id)
+    ),
+  });
+  const object =
+    asset &&
+    (await getCloudflareContext().env.ASSETS_BUCKET.get(asset.storagePath));
+  if (!object) return new Response("Not found", { status: 404 });
 
-  const { id: projectId, assetId } = await context.params;
-
-  const { data: asset, error: assetError } = await supabase
-    .from("project_assets")
-    .select("storage_path, mime_type")
-    .eq("id", assetId)
-    .eq("project_id", projectId)
-    .eq("owner_id", user.id)
-    .single();
-
-  if (assetError || !asset) {
-    return new Response("Not found", { status: 404 });
-  }
-
-  const { data } = await supabase.storage
-    .from(storageBucket)
-    .createSignedUrl(asset.storage_path, 3600);
-
-  if (!data?.signedUrl) {
-    return new Response("Failed to generate URL", { status: 500 });
-  }
-
-  return redirect(data.signedUrl);
+  return new Response(await object.arrayBuffer(), {
+    headers: {
+      "Content-Type": asset.mimeType,
+      "Cache-Control": "private, max-age=3600",
+      // Uploads share the app's origin, so never let one run as a page.
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }

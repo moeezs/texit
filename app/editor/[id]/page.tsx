@@ -33,7 +33,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen
 } from "lucide-react";
-import { SAMPLE_DOCUMENT, WELCOME_MESSAGE } from "@/lib/editor-defaults";
+import { WELCOME_MESSAGE } from "@/lib/editor-defaults";
+import { resizeImage } from "@/lib/resize-image";
+import { ACCEPTED_FILES, MAX_ATTACHMENTS, resolveMimeType } from "@/lib/uploads";
 
 type PreviewMode = "preview" | "pdf";
 
@@ -194,7 +196,7 @@ export default function EditorPage() {
   const router = useRouter();
   const routeProjectId = Array.isArray(params.id) ? params.id[0] : params.id;
   const [prompt, setPrompt] = useState("");
-  const [latexCode, setLatexCode] = useState(SAMPLE_DOCUMENT);
+  const [latexCode, setLatexCode] = useState("");
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showLeftPanel, setShowLeftPanel] = useState(true);
@@ -253,6 +255,11 @@ export default function EditorPage() {
           body: JSON.stringify({}),
         });
 
+        if (createResponse.status === 401) {
+          if (!cancelled) router.replace("/login");
+          return;
+        }
+
         const createPayload = (await createResponse.json().catch(() => null)) as
           | { error?: string; project?: { id: string } }
           | null;
@@ -274,6 +281,11 @@ export default function EditorPage() {
       const response = await fetch(`/api/projects/${routeProjectId}`, {
         credentials: "include",
       });
+
+      if (response.status === 401) {
+        if (!cancelled) router.replace("/login");
+        return;
+      }
 
       const payload = (await response.json().catch(() => null)) as
         | {
@@ -359,8 +371,7 @@ export default function EditorPage() {
       
       for (const file of currentFiles) {
         const formData = new FormData();
-        formData.append("file", file);
-        formData.append("suppressMessage", "true");
+        formData.append("file", await resizeImage(file));
 
         const uploadRes = await fetch(`/api/projects/${projectId}/attachments`, {
           method: "POST",
@@ -381,7 +392,6 @@ export default function EditorPage() {
           content: currentPrompt,
           threadId: activeThreadId || "new",
           attachmentIds: attachmentsMeta.map(a => a.id),
-          attachments: attachmentsMeta,
         }),
       });
 
@@ -425,12 +435,16 @@ export default function EditorPage() {
         return;
       }
 
+      event.target.value = "";
+      if (!resolveMimeType(file.name, file.type)) {
+        setErrorMessage("Only PNG, JPEG, WebP, PDF and text files are supported.");
+        return;
+      }
+
       setPendingFiles((prev) => {
-        if (prev.length >= 3) return prev;
+        if (prev.length >= MAX_ATTACHMENTS) return prev;
         return [...prev, file];
       });
-
-      event.target.value = "";
     },
     [projectId]
   );
@@ -455,7 +469,9 @@ export default function EditorPage() {
     setErrorMessage("");
 
     const res = await fetch(`/api/projects/${projectId}/messages?threadId=${threadId}`);
-    const payload = await res.json().catch(() => null);
+    const payload = (await res.json().catch(() => null)) as
+      | { error?: string; messages?: ChatMessage[] }
+      | null;
 
     setLoadingThread(false);
 
@@ -881,6 +897,7 @@ export default function EditorPage() {
                       type="file"
                       ref={fileInputRef}
                       className="hidden"
+                      accept={ACCEPTED_FILES}
                       onChange={handleUploadFile}
                     />
                     <Button

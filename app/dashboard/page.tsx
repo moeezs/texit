@@ -50,8 +50,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { getSupabaseSetupErrorMessage } from "@/lib/supabase/env";
+import { authClient } from "@/lib/auth-client";
 
 interface ProjectCard {
   id: string;
@@ -98,27 +97,17 @@ export default function DashboardPage() {
     let cancelled = false;
 
     async function loadProjects() {
-      let supabase;
-      try {
-        supabase = createSupabaseBrowserClient();
-      } catch {
-        return;
-      }
-      
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        if (!cancelled) {
-          router.push("/login");
-        }
-        return;
-      }
-
       setLoadingProjects(true);
       setErrorMessage("");
 
       const response = await fetch("/api/projects", {
         credentials: "include",
       });
+
+      if (response.status === 401) {
+        if (!cancelled) router.push("/login");
+        return;
+      }
       const payload = (await response.json().catch(() => null)) as
         | { error?: string; projects?: ProjectCard[] }
         | null;
@@ -182,26 +171,16 @@ export default function DashboardPage() {
     setActionLoading(true);
     setErrorMessage("");
 
-    let supabase;
-    try {
-      supabase = createSupabaseBrowserClient();
-    } catch {
-      setActionLoading(false);
-      setErrorMessage(getSupabaseSetupErrorMessage());
-      return;
-    }
-
-    const { error } = await supabase.auth.signOut();
+    const { error } = await authClient.signOut();
 
     setActionLoading(false);
 
     if (error) {
-      setErrorMessage(error.message);
+      setErrorMessage(error.message ?? "Failed to sign out.");
       return;
     }
 
     router.push("/login");
-    router.refresh();
   };
 
   const executeRename = async (e: React.FormEvent) => {
@@ -233,7 +212,9 @@ export default function DashboardPage() {
   const handleDuplicate = async (id: string) => {
     setActionLoading(true);
     const response = await fetch(`/api/projects/${id}`, { method: "POST" });
-    const payload = await response.json().catch(() => null);
+    const payload = (await response.json().catch(() => null)) as
+      | { error?: string; project?: { id: string } }
+      | null;
     setActionLoading(false);
     
     if (response.ok && payload?.project) {

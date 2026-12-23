@@ -1,266 +1,156 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { readJson } from "@/lib/read-json";
+import { getDb } from "@/lib/db";
+import {
+  chatThreads,
+  projectAssets,
+  projectRevisions,
+  projects,
+} from "@/lib/db/schema";
+import {
+  cleanTitle,
+  createProject,
+  getOwnedProject,
+  listMessages,
+  MAX_LATEX_CHARS,
+  toProject,
+} from "@/lib/projects";
 
-async function getOwnedProject(
-  supabase: Awaited<ReturnType<typeof requireAuthenticatedUser>>["supabase"],
-  ownerId: string,
-  projectId: string
-) {
-  const { data: project, error } = await supabase
-    .from("projects")
-    .select("id, title, latex_content, updated_at, created_at")
-    .eq("id", projectId)
-    .eq("owner_id", ownerId)
-    .single();
+type Context = RouteContext<"/api/projects/[id]">;
 
-  return { project, error };
-}
+const notFound = () =>
+  Response.json({ error: "Project not found" }, { status: 404 });
 
-export async function GET(
-  _request: Request,
-  context: RouteContext<"/api/projects/[id]">
-) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
-
-  if (error || !user) {
-    return error;
-  }
+export async function GET(_request: Request, context: Context) {
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
   const { id } = await context.params;
-  const { project, error: projectError } = await getOwnedProject(
-    supabase,
-    user.id,
-    id
-  );
+  const project = await getOwnedProject(user.id, id);
+  if (!project) return notFound();
 
-  if (projectError || !project) {
-    return Response.json({ error: "Project not found" }, { status: 404 });
-  }
+  const threads = await getDb()
+    .select({
+      id: chatThreads.id,
+      title: chatThreads.title,
+      updated_at: chatThreads.updatedAt,
+      created_at: chatThreads.createdAt,
+    })
+    .from(chatThreads)
+    .where(
+      and(
+        eq(chatThreads.projectId, project.id),
+        eq(chatThreads.ownerId, user.id),
+        isNull(chatThreads.archivedAt)
+      )
+    )
+    .orderBy(desc(chatThreads.updatedAt));
 
-  const { data: threads, error: threadsError } = await supabase
-    .from("chat_threads")
-    .select("id, title, updated_at, created_at")
-    .eq("project_id", project.id)
-    .eq("owner_id", user.id)
-    .is("archived_at", null)
-    .order("updated_at", { ascending: false });
-
-  if (threadsError) {
-    return Response.json({ error: threadsError.message }, { status: 500 });
-  }
-
-  const latestThread = threads?.[0];
-
-  const { data: messages, error: messagesError } = latestThread
-    ? await supabase
-        .from("chat_messages")
-        .select("id, role, content, created_at, metadata")
-        .eq("thread_id", latestThread.id)
-        .order("created_at", { ascending: true })
-    : { data: [], error: null };
-
-  if (messagesError) {
-    return Response.json({ error: messagesError.message }, { status: 500 });
-  }
-
-  await supabase
-    .from("projects")
-    .update({ last_opened_at: new Date().toISOString() })
-    .eq("id", project.id)
-    .eq("owner_id", user.id);
+  const threadId = threads[0]?.id ?? null;
 
   return Response.json({
     project: {
-      id: project.id,
-      title: project.title,
-      latexContent: project.latex_content,
-      updatedAt: project.updated_at,
-      createdAt: project.created_at,
-      threadId: latestThread?.id ?? null,
-      threads: threads ?? [],
-      messages:
-        messages?.map((message) => ({
-          id: message.id,
-          role: message.role,
-          content: message.content,
-          createdAt: message.created_at,
-          metadata: message.metadata,
-        })) ?? [],
+      ...toProject(project),
+      threadId,
+      threads,
+      messages: threadId ? await listMessages(threadId, user.id) : [],
     },
   });
 }
 
-export async function PATCH(
-  request: Request,
-  context: RouteContext<"/api/projects/[id]">
-) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
-
-  if (error || !user) {
-    return error;
-  }
+export async function PATCH(request: Request, context: Context) {
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
   const { id } = await context.params;
-  const { project, error: projectError } = await getOwnedProject(
-    supabase,
-    user.id,
-    id
-  );
+  const project = await getOwnedProject(user.id, id);
+  if (!project) return notFound();
 
-  if (projectError || !project) {
-    return Response.json({ error: "Project not found" }, { status: 404 });
-  }
-
-  const body = await request.json().catch(() => ({}));
-  const title =
-    typeof body.title === "string" && body.title.trim()
-      ? body.title.trim()
-      : project.title;
+  const body = await readJson(request);
   const latexContent =
-    typeof body.latexContent === "string"
+    typeof body?.latexContent === "string"
       ? body.latexContent
-      : project.latex_content;
-  const notes =
-    typeof body.notes === "string" && body.notes.trim() ? body.notes.trim() : null;
-
-  const { data: updatedProject, error: updateError } = await supabase
-    .from("projects")
-    .update({
-      title,
-      latex_content: latexContent,
-      last_opened_at: new Date().toISOString(),
-    })
-    .eq("id", project.id)
-    .eq("owner_id", user.id)
-    .select("id, title, latex_content, updated_at")
-    .single();
-
-  if (updateError || !updatedProject) {
+      : project.latexContent;
+  if (latexContent.length > MAX_LATEX_CHARS) {
     return Response.json(
-      { error: updateError?.message ?? "Failed to save project" },
-      { status: 500 }
+      { error: "This document is too large to save." },
+      { status: 413 }
     );
   }
 
-  if (latexContent !== project.latex_content) {
-    const { error: revisionError } = await supabase
-      .from("project_revisions")
-      .insert({
-        project_id: project.id,
-        created_by: user.id,
-        source: "manual",
-        latex_content: latexContent,
-        notes,
-      });
+  const db = getDb();
+  const update = db
+    .update(projects)
+    .set({ title: cleanTitle(body?.title) || project.title, latexContent })
+    .where(and(eq(projects.id, project.id), eq(projects.ownerId, user.id)))
+    .returning();
 
-    if (revisionError) {
-      return Response.json({ error: revisionError.message }, { status: 500 });
-    }
-  }
+  const [updated] =
+    latexContent === project.latexContent
+      ? await update
+      : (
+          await db.batch([
+            update,
+            db.insert(projectRevisions).values({
+              projectId: project.id,
+              createdBy: user.id,
+              source: "manual",
+              latexContent,
+            }),
+          ])
+        )[0];
 
-  return Response.json({
-    project: {
-      id: updatedProject.id,
-      title: updatedProject.title,
-      latexContent: updatedProject.latex_content,
-      updatedAt: updatedProject.updated_at,
-    },
-  });
+  return Response.json({ project: toProject(updated) });
 }
 
-export async function POST(
-  _request: Request,
-  context: RouteContext<"/api/projects/[id]">
-) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
-
-  if (error || !user) {
-    return error;
-  }
+// Duplicate
+export async function POST(_request: Request, context: Context) {
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
   const { id } = await context.params;
-  const { project, error: projectError } = await getOwnedProject(
-    supabase,
-    user.id,
-    id
-  );
+  const project = await getOwnedProject(user.id, id);
+  if (!project) return notFound();
 
-  if (projectError || !project) {
-    return Response.json({ error: "Project not found" }, { status: 404 });
-  }
-
-  const title = `${project.title} Copy`;
-  const latexContent = project.latex_content;
-
-  const { data: newProject, error: newProjectError } = await supabase
-    .from("projects")
-    .insert({
-      owner_id: user.id,
-      title,
-      latex_content: latexContent,
-      last_opened_at: new Date().toISOString(),
-    })
-    .select("id, title, latex_content, updated_at, created_at")
-    .single();
-
-  if (newProjectError || !newProject) {
-    return Response.json(
-      { error: newProjectError?.message ?? "Failed to duplicate project" },
-      { status: 500 }
-    );
-  }
-
-  const { data: thread } = await supabase
-    .from("chat_threads")
-    .insert({
-      project_id: newProject.id,
-      owner_id: user.id,
-      title: "Project Assistant",
-    })
-    .select("id")
-    .single();
-
-  if (thread) {
-    await supabase.from("chat_messages").insert({
-      thread_id: thread.id,
-      project_id: newProject.id,
-      user_id: user.id,
-      role: "assistant",
-      content: "I am ready to help you with your duplicated project! How can I assist you?",
-      metadata: { seeded: true },
-    });
-  }
-
-  await supabase.from("project_revisions").insert({
-    project_id: newProject.id,
-    created_by: user.id,
-    source: "system",
-    latex_content: latexContent,
+  const copy = await createProject({
+    ownerId: user.id,
+    title: `${project.title} Copy`,
+    latexContent: project.latexContent,
+    welcome:
+      "I am ready to help you with your duplicated project! How can I assist you?",
     notes: "Duplicated project state",
   });
 
-  return Response.json({ project: newProject });
+  return Response.json({ project: toProject(copy) });
 }
 
-export async function DELETE(
-  _request: Request,
-  context: RouteContext<"/api/projects/[id]">
-) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
-
-  if (error || !user) {
-    return error;
-  }
+export async function DELETE(_request: Request, context: Context) {
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
   const { id } = await context.params;
+  const project = await getOwnedProject(user.id, id);
+  if (!project) return notFound();
 
-  const { error: deleteError } = await supabase
-    .from("projects")
-    .delete()
-    .eq("id", id)
-    .eq("owner_id", user.id);
+  const db = getDb();
+  const assets = await db
+    .select({ storagePath: projectAssets.storagePath })
+    .from(projectAssets)
+    .where(eq(projectAssets.projectId, project.id));
 
-  if (deleteError) {
-    return Response.json({ error: deleteError.message }, { status: 500 });
+  // Threads, messages, revisions and asset rows go with it (cascade).
+  await db
+    .delete(projects)
+    .where(and(eq(projects.id, project.id), eq(projects.ownerId, user.id)));
+
+  // R2 deletes at most 1,000 objects per call.
+  const bucket = getCloudflareContext().env.ASSETS_BUCKET;
+  for (let i = 0; i < assets.length; i += 1000) {
+    await bucket.delete(
+      assets.slice(i, i + 1000).map((asset) => asset.storagePath)
+    );
   }
 
   return Response.json({ success: true });

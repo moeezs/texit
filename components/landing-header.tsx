@@ -7,9 +7,8 @@ import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { useScroll } from "@/components/ui/use-scroll";
 import { cn } from "@/lib/utils";
-import type { User } from "@supabase/supabase-js";
 
-export function LandingHeader({ user }: { user: User | null }) {
+export function LandingHeader() {
   const scrolled = useScroll(20);
 
   return (
@@ -36,24 +35,14 @@ export function LandingHeader({ user }: { user: User | null }) {
           <span className="text-lg font-semibold tracking-tight">TeXit</span>
         </Link>
         <div className="flex items-center gap-3">
-          {user ? (
-            <Button size="default" className="h-9" asChild>
-              <Link href="/dashboard">
-                Dashboard <ArrowRight className="ml-1 size-4" />
-              </Link>
-            </Button>
-          ) : (
-            <>
-              <Button variant="ghost" size="default" className="h-9" asChild>
-                <Link href="/login">Sign In</Link>
-              </Button>
-              <Button size="default" className="h-9" asChild>
-                <Link href="/signup">
-                  Get Started <ArrowRight className="ml-1 size-4" />
-                </Link>
-              </Button>
-            </>
-          )}
+          <Button variant="ghost" size="default" className="h-9" asChild>
+            <Link href="/login">Sign In</Link>
+          </Button>
+          <Button size="default" className="h-9" asChild>
+            <Link href="/signup">
+              Get Started <ArrowRight className="ml-1 size-4" />
+            </Link>
+          </Button>
         </div>
       </nav>
     </header>

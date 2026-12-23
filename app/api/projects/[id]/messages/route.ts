@@ -1,318 +1,210 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { requireAuthenticatedUser } from "@/lib/auth";
-import { storageBucket } from "@/lib/supabase/env";
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
+import { readJson } from "@/lib/read-json";
+import { getDb } from "@/lib/db";
+import {
+  chatMessages,
+  chatThreads,
+  projectAssets,
+  projects,
+} from "@/lib/db/schema";
+import { generateLatexReply, type GeminiContent } from "@/lib/gemini";
+import { getOwnedProject, listMessages, toMessage } from "@/lib/projects";
+import { MAX_ATTACHMENTS } from "@/lib/uploads";
+import { countAiRequestsThisMonth, MONTHLY_AI_LIMIT } from "@/lib/usage";
 
-async function getOrCreateThread(
-  supabase: Awaited<ReturnType<typeof requireAuthenticatedUser>>["supabase"],
-  projectId: string,
-  userId: string,
-  explicitThreadId?: string | null
-) {
-  if (explicitThreadId === "new") {
-    // Drop through and create new thread below
-  } else if (explicitThreadId) {
-    const { data: existing, error } = await supabase
-      .from("chat_threads")
-      .select("id")
-      .eq("id", explicitThreadId)
-      .eq("project_id", projectId)
-      .eq("owner_id", userId)
-      .single();
-    if (!error && existing) return { error: null, threadId: existing.id };
-  } else {
-    // Find latest thread
-    const { data } = await supabase
-      .from("chat_threads")
-      .select("id")
-      .eq("project_id", projectId)
-      .eq("owner_id", userId)
-      .is("archived_at", null)
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-      
-    if (data) {
-      return { error: null, threadId: data.id };
-    }
-  }
+type Context = RouteContext<"/api/projects/[id]/messages">;
 
-  // Create new thread
-  const { data: createdThread, error: createError } = await supabase
-    .from("chat_threads")
-    .insert({
-      project_id: projectId,
-      owner_id: userId,
-      title: "Project Assistant",
-    })
-    .select("id")
-    .single();
+const MAX_PROMPT_CHARS = 20_000;
+const HISTORY_LENGTH = 10;
 
-  return { error: createError, threadId: createdThread?.id ?? null };
+const fail = (error: string, status: number) =>
+  Response.json({ error }, { status });
+
+function findThread(ownerId: string, projectId: string, threadId: string) {
+  return getDb().query.chatThreads.findFirst({
+    columns: { id: true },
+    where: and(
+      eq(chatThreads.id, threadId),
+      eq(chatThreads.projectId, projectId),
+      eq(chatThreads.ownerId, ownerId)
+    ),
+  });
 }
 
-export async function POST(
-  request: Request,
-  context: RouteContext<"/api/projects/[id]/messages">
+async function askGemini(
+  threadId: string,
+  userMessageId: string,
+  prompt: string,
+  assets: (typeof projectAssets.$inferSelect)[]
 ) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
+  const bucket = getCloudflareContext().env.ASSETS_BUCKET;
 
-  if (error || !user) {
-    return error;
-  }
-
-  const { id } = await context.params;
-
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
-
-  const { count: requestCount, error: countError } = await supabase
-    .from("chat_messages")
-    .select("*", { count: 'exact', head: true })
-    .eq("user_id", user.id)
-    .eq("role", "user")
-    .gte("created_at", startOfMonth.toISOString());
-
-  if (countError) {
-    return Response.json({ error: "Failed to verify account usage limits." }, { status: 500 });
-  }
-
-  if (requestCount !== null && requestCount >= 10) {
-    return Response.json({ error: "Rate limit exceeded. Free accounts are currently limited to 10 AI requests." }, { status: 429 });
-  }
-
-  const body = await request.json().catch(() => ({}));
-  const content =
-    typeof body.content === "string" ? body.content.trim() : "";
-  const requestedThreadId = typeof body.threadId === "string" ? body.threadId : null;
-  const attachments = Array.isArray(body.attachments) ? body.attachments : [];
-  const attachmentIds = Array.isArray(body.attachmentIds)
-    ? body.attachmentIds.filter(
-        (value: unknown): value is string => typeof value === "string"
+  const [recent, files] = await Promise.all([
+    getDb()
+      .select({ role: chatMessages.role, content: chatMessages.content })
+      .from(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.threadId, threadId),
+          ne(chatMessages.id, userMessageId)
+        )
       )
+      .orderBy(desc(chatMessages.createdAt), desc(sql`rowid`))
+      .limit(HISTORY_LENGTH),
+    Promise.all(
+      assets.map(async (asset) => {
+        const object = await bucket.get(asset.storagePath);
+        if (!object) throw new Error(`Missing file ${asset.id}`);
+        return {
+          inlineData: {
+            data: Buffer.from(await object.arrayBuffer()).toString("base64"),
+            mimeType: asset.mimeType,
+          },
+        };
+      })
+    ),
+  ]);
+
+  const history: GeminiContent[] = recent.reverse().map((message) => ({
+    role: message.role === "assistant" ? "model" : "user",
+    parts: [{ text: message.content }],
+  }));
+  // Gemini conversations have to start with the user.
+  while (history[0]?.role === "model") history.shift();
+
+  return generateLatexReply([
+    ...history,
+    { role: "user", parts: [{ text: prompt }, ...files] },
+  ]);
+}
+
+export async function POST(request: Request, context: Context) {
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
+
+  const body = await readJson(request);
+  const content = typeof body?.content === "string" ? body.content.trim() : "";
+  const attachmentIds: string[] = Array.isArray(body?.attachmentIds)
+    ? body.attachmentIds.filter((id: unknown) => typeof id === "string")
     : [];
 
   if (!content && attachmentIds.length === 0) {
-    return Response.json(
-      { error: "A message or attachment is required" },
-      { status: 400 }
+    return fail("A message or attachment is required", 400);
+  }
+  if (content.length > MAX_PROMPT_CHARS) {
+    return fail("This message is too long.", 413);
+  }
+  if (attachmentIds.length > MAX_ATTACHMENTS) {
+    return fail(`You can attach up to ${MAX_ATTACHMENTS} files.`, 400);
+  }
+
+  const { id } = await context.params;
+  const project = await getOwnedProject(user.id, id);
+  if (!project) return fail("Project not found", 404);
+
+  if ((await countAiRequestsThisMonth(user.id)) >= MONTHLY_AI_LIMIT) {
+    return fail(
+      `Rate limit exceeded. Free accounts are currently limited to ${MONTHLY_AI_LIMIT} AI requests.`,
+      429
     );
   }
 
-  const { data: project, error: projectError } = await supabase
-    .from("projects")
-    .select("id")
-    .eq("id", id)
-    .eq("owner_id", user.id)
-    .single();
+  const db = getDb();
+  const assets = attachmentIds.length
+    ? await db
+        .select()
+        .from(projectAssets)
+        .where(
+          and(
+            inArray(projectAssets.id, attachmentIds),
+            eq(projectAssets.projectId, project.id),
+            eq(projectAssets.ownerId, user.id)
+          )
+        )
+    : [];
 
-  if (projectError || !project) {
-    return Response.json({ error: "Project not found" }, { status: 404 });
-  }
+  const existingThread =
+    typeof body?.threadId === "string" && body.threadId !== "new"
+      ? await findThread(user.id, project.id, body.threadId)
+      : undefined;
+  const threadId =
+    existingThread?.id ??
+    (
+      await db
+        .insert(chatThreads)
+        .values({ projectId: project.id, ownerId: user.id })
+        .returning({ id: chatThreads.id })
+    )[0].id;
 
-  const { error: threadError, threadId } = await getOrCreateThread(
-    supabase,
-    project.id,
-    user.id,
-    requestedThreadId
-  );
-
-  if (threadError || !threadId) {
-    return Response.json(
-      { error: threadError?.message ?? "Failed to load chat thread" },
-      { status: 500 }
-    );
-  }
-
-  const { data: userMessage, error: userMessageError } = await supabase
-    .from("chat_messages")
-    .insert({
-      thread_id: threadId,
-      project_id: project.id,
-      user_id: user.id,
+  const [userMessage] = await db
+    .insert(chatMessages)
+    .values({
+      threadId,
+      projectId: project.id,
+      userId: user.id,
       role: "user",
       content: content || "Uploaded attachments",
       metadata: {
-        attachmentIds,
-        attachments,
+        attachments: assets.map((asset) => ({
+          id: asset.id,
+          name: asset.originalFilename,
+          type: asset.mimeType,
+        })),
       },
     })
-    .select("id, role, content, created_at, metadata")
-    .single();
+    .returning();
 
-  if (userMessageError || !userMessage) {
-    return Response.json(
-      { error: userMessageError?.message ?? "Failed to save message" },
-      { status: 500 }
-    );
-  }
+  const reply = await askGemini(
+    threadId,
+    userMessage.id,
+    content || "Please review the attached files.",
+    assets
+  ).catch((err: unknown) => {
+    console.error("AI reply failed:", err);
+    return "Sorry, I couldn't generate a response just now. Please try again in a moment.";
+  });
 
-  let assistantContent = "I'm sorry, I couldn't generate a response.";
-  try {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash",
-      systemInstruction: "You are an expert LaTeX assistant built specifically for the TeXit editor. Your sole purpose is to help the user write, debug, and format LaTeX code. DO NOT answer general knowledge questions, solve off-topic problems, or engage in discussions outside the scope of LaTeX generation and document formatting. If the user asks for something unrelated, politely decline and steer them back to LaTeX. Provide high-quality, compilable LaTeX code when requested. Keep your explanations concise and directly related to the provided LaTeX. CRITICAL: NEVER start your LaTeX code with \\documentclass, \\usepackage, or \\begin{document} unless explicitly asked to. Assume the environment is already initialized and just provide the raw LaTeX content.",
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: SchemaType.OBJECT,
-          properties: {
-            message: {
-              type: SchemaType.STRING,
-              description: "The plaintext response to the user's prompt. Do NOT include any codeblocks in this message parameter."
-            },
-            latexCode: {
-              type: SchemaType.STRING,
-              description: "The complete LaTeX code string snippet required by the user. Do NOT wrap this in markdown ```latex blocks! Omit if no code changes."
-            }
-          },
-          required: ["message"]
-        }
-      }
-    });
-
-    const fileParts: { inlineData: { data: string; mimeType: string } }[] = [];
-    if (attachmentIds && attachmentIds.length > 0) {
-      const { data: assets } = await supabase
-        .from("project_assets")
-        .select("storage_path, mime_type")
-        .in("id", attachmentIds);
-
-      if (assets) {
-        await Promise.all(assets.map(async (asset) => {
-          const { data } = await supabase.storage.from(storageBucket).download(asset.storage_path);
-          if (data) {
-            const arrayBuffer = await data.arrayBuffer();
-            fileParts.push({
-              inlineData: {
-                data: Buffer.from(arrayBuffer).toString("base64"),
-                mimeType: asset.mime_type
-              }
-            });
-          }
-        }));
-      }
-    }
-
-    const { data: previousMessages } = await supabase
-      .from("chat_messages")
-      .select("role, content")
-      .eq("thread_id", threadId)
-      .lt("created_at", userMessage.created_at)
-      .order("created_at", { ascending: true })
-      .limit(10);
-
-    const history: { role: string; parts: { text: string }[] }[] = [];
-    for (const m of previousMessages || []) {
-      const role = m.role === "assistant" ? "model" : "user";
-      if (history.length === 0 && role !== "user") continue;
-      if (history.length > 0 && history[history.length - 1].role === role) {
-        history[history.length - 1].parts[0].text += "\n\n" + m.content;
-      } else {
-        history.push({ role, parts: [{ text: m.content }] });
-      }
-    }
-
-    const chat = model.startChat({ history });
-    const contentParts = [content || "Please review the attached files.", ...fileParts];
-    const result = await chat.sendMessage(contentParts);
-    const resultText = result.response.text();
-
-    const resultObj = JSON.parse(resultText);
-    assistantContent = resultObj.message;
-    if (resultObj.latexCode && resultObj.latexCode.trim().length > 0 && resultObj.latexCode.trim() !== "none") {
-      assistantContent += `\n\n\`\`\`latex\n${resultObj.latexCode}\n\`\`\``;
-    }
-  } catch (err: unknown) {
-    const error = err as Error;
-    console.error("Gemini Error:", error);
-    assistantContent = "An error occurred while generating the response: " + error.message;
-  }
-
-  const { data: assistantMessage, error: assistantMessageError } = await supabase
-    .from("chat_messages")
-    .insert({
-      thread_id: threadId,
-      project_id: project.id,
-      user_id: user.id,
-      role: "assistant",
-      content: assistantContent,
-      metadata: {
-        generatedFromMessageId: userMessage.id,
-      },
-    })
-    .select("id, role, content, created_at, metadata")
-    .single();
-
-  if (assistantMessageError || !assistantMessage) {
-    return Response.json(
-      {
-        error:
-          assistantMessageError?.message ?? "Failed to save assistant response",
-      },
-      { status: 500 }
-    );
-  }
-
-  await supabase
-    .from("chat_threads")
-    .update({ updated_at: new Date().toISOString() })
-    .eq("id", threadId)
-    .eq("owner_id", user.id);
-
-  await supabase
-    .from("projects")
-    .update({ updated_at: new Date().toISOString() })
-    .eq("id", project.id)
-    .eq("owner_id", user.id);
+  const timestamp = new Date().toISOString();
+  const [[assistantMessage]] = await db.batch([
+    db
+      .insert(chatMessages)
+      .values({
+        threadId,
+        projectId: project.id,
+        userId: user.id,
+        role: "assistant",
+        content: reply,
+        metadata: { generatedFromMessageId: userMessage.id },
+      })
+      .returning(),
+    db
+      .update(chatThreads)
+      .set({ updatedAt: timestamp })
+      .where(eq(chatThreads.id, threadId)),
+    db
+      .update(projects)
+      .set({ updatedAt: timestamp })
+      .where(eq(projects.id, project.id)),
+  ]);
 
   return Response.json({
     threadId,
-    messages: [userMessage, assistantMessage].map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: message.content,
-      createdAt: message.created_at,
-      metadata: message.metadata,
-    })),
+    messages: [toMessage(userMessage), toMessage(assistantMessage)],
   });
 }
 
-export async function GET(
-  request: Request
-) {
-  const { error, supabase, user } = await requireAuthenticatedUser();
+export async function GET(request: Request, context: Context) {
+  const { error, user } = await requireAuthenticatedUser();
+  if (error) return error;
 
-  if (error || !user) {
-    return error;
-  }
+  const threadId = new URL(request.url).searchParams.get("threadId");
+  if (!threadId) return fail("threadId required", 400);
 
-  const url = new URL(request.url);
-  const threadId = url.searchParams.get("threadId");
+  const { id } = await context.params;
+  const thread = await findThread(user.id, id, threadId);
+  if (!thread) return fail("Chat not found", 404);
 
-  if (!threadId) {
-    return Response.json({ error: "threadId required" }, { status: 400 });
-  }
-
-  const { data: messages, error: messagesError } = await supabase
-    .from("chat_messages")
-    .select("id, role, content, created_at, metadata")
-    .eq("thread_id", threadId)
-    .order("created_at", { ascending: true });
-
-  if (messagesError) {
-    return Response.json({ error: messagesError.message }, { status: 500 });
-  }
-
-  return Response.json({
-    messages: messages.map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: message.content,
-      createdAt: message.created_at,
-      metadata: message.metadata,
-    })),
-  });
+  return Response.json({ messages: await listMessages(thread.id, user.id) });
 }
-

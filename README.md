@@ -1,13 +1,13 @@
 # ✍️ TeXit
 
 <div align="center">
-  A modern, AI-powered LaTeX editing and sharing platform. Supercharged with Google Gemini, Supabase, and Next.js.
+  A modern, AI-powered LaTeX editing and sharing platform. Supercharged with Google Gemini, Cloudflare, and Next.js.
   
   <br />
   <br />
 
 [![Next.js](https://img.shields.io/badge/Next.js-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
+[![Cloudflare](https://img.shields.io/badge/Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-8E75B2?style=for-the-badge&logo=google&logoColor=white)](https://deepmind.google/technologies/gemini/)
 [![CodeMirror](https://img.shields.io/badge/CodeMirror-D52228?style=for-the-badge&logo=codemirror&logoColor=white)](https://codemirror.net/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
@@ -21,17 +21,17 @@
 - **📝 Real-time LaTeX Editing:** Top-tier editor experience powered by CodeMirror.
 - **👁️ Live Rendering:** Instant preview of your LaTeX documents powered by KaTeX.
 - **🤖 AI-Powered Writing:** Integrated Google Gemini API to help draft, format, and debug LaTeX code.
-- **🔒 Secure Authentication:** Handled securely with Supabase Auth.
-- **📂 Cloud Storage:** Save, manage, and share your `tex` projects directly via Supabase Storage and Database.
-- **📄 PDF Export:** Easily export your rendered documents to PDF via jsPDF.
+- **🔒 Secure Authentication:** Google sign-in, powered by Better Auth.
+- **📂 Cloud Storage:** Save, manage, and share your `tex` projects in Cloudflare D1 and R2.
+- **📄 PDF Export:** Easily export your rendered documents to PDF from your browser.
 - **🎨 Modern UI/UX:** Built with Tailwind CSS, Radix UI, and customized Shadcn components for a beautiful, responsive interface.
 
 ## 🚀 Tech Stack
 
 - **Frontend:** Next.js (App Router), React 19, Tailwind CSS, Radix UI
-- **Backend:** Supabase (PostgreSQL, Storage, Auth), Next.js Route Handlers
-- **AI Integrations:** `@google/generative-ai` (Gemini API)
-- **Editor & Rendering:** CodeMirror 6, KaTeX, `react-katex`
+- **Backend:** Next.js Route Handlers on Cloudflare Workers (via OpenNext), D1 with Drizzle, R2, Better Auth
+- **AI Integrations:** Gemini API
+- **Editor & Rendering:** CodeMirror 6, KaTeX
 
 ## 🛠️ Getting Started
 
@@ -56,36 +56,53 @@ Ensure you have [Node.js](https://nodejs.org/) installed along with your preferr
    pnpm install
    ```
 
-3. Configure Environment Variables:
-   Create a `.env.local` file in the root directory and add the following keys:
+3. Copy `.dev.vars.example` to `.dev.vars` and fill in the values. Don't put secrets in `.env` files: the build packs those into the deployed Worker.
 
-   ```env
-   # Supabase Configuration
-   NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-   NEXT_PUBLIC_SITE_URL=http://localhost:3000
-   NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET=project-assets
+   In your Google OAuth client, add this redirect URI: `http://localhost:5173/api/auth/callback/google`
 
-   # Gemini API
-   GEMINI_API_KEY=your_gemini_api_key
+4. Create the local database:
+
+   ```bash
+   npm run db:migrate
    ```
 
-4. Run the development server:
+5. Start the app and open [http://localhost:5173](http://localhost:5173):
 
    ```bash
    npm run dev
-   # or
-   pnpm dev
    ```
 
-5. Open [http://localhost:3000](http://localhost:3000) in your browser.
+   `npm run preview` runs the production build in the Workers runtime instead.
+
+### Deploying to Cloudflare
+
+1. Create the database and file storage, then copy the printed database id into `wrangler.jsonc`:
+
+   ```bash
+   npx wrangler login
+   npx wrangler d1 create texit
+   npx wrangler r2 bucket create texit-assets
+   ```
+
+2. In `wrangler.jsonc`, set `BETTER_AUTH_URL` to the live address. Add `https://<your address>/api/auth/callback/google` to the Google OAuth client.
+3. Create the tables and deploy:
+
+   ```bash
+   npm run db:migrate:prod
+   npm run deploy
+   ```
+
+4. Add each secret with `npx wrangler secret put <NAME>`: `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `BETTER_AUTH_SECRET` (use a new value, not the local one).
+
+### Changing the database
+
+Edit `lib/db/schema.ts`, then run `npm run db:generate` and `npm run db:migrate`.
 
 ## 📁 Project Structure
 
 ```bash
 ├── app/                  # Next.js App Router (Pages & API routes)
 │   ├── api/              # Backend route handlers (projects, messages, profile)
-│   ├── auth/             # Supabase auth callbacks
 │   ├── dashboard/        # User dashboard
 │   ├── editor/           # LaTeX editor workspace
 │   └── login/signup/     # Authentication pages
@@ -93,9 +110,10 @@ Ensure you have [Node.js](https://nodejs.org/) installed along with your preferr
 │   ├── ui/               # Base UI components (Radix/Shadcn)
 │   ├── code-editor.tsx   # CodeMirror integration
 │   └── latex-renderer.tsx# KaTeX preview
-├── lib/                  # Utilities, auth helpers, and Supabase clients
+├── lib/                  # Auth, database schema, Gemini and helpers
+├── migrations/           # D1 database migrations
 ├── public/               # Static assets
-└── supabase/             # Database schema and migrations
+└── wrangler.jsonc        # Cloudflare configuration
 ```
 
 ## 🤝 Contributing

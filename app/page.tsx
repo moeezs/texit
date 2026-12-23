@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { LandingHeader } from "@/components/landing-header";
+import { RedirectIfSignedIn } from "@/components/redirect-if-signed-in";
 import { Button } from "@/components/ui/button";
 import {
   Sparkles,
@@ -10,7 +11,6 @@ import {
   Code2,
   FileText,
 } from "lucide-react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const features = [
   {
@@ -45,14 +45,13 @@ const features = [
   },
 ];
 
-export default async function LandingPage() {
-  const supabase = await createSupabaseServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
+export default function LandingPage() {
   return (
     <div className="flex flex-col min-h-screen">
+      <RedirectIfSignedIn />
+
       {/* Navbar */}
-      <LandingHeader user={user} />
+      <LandingHeader />
 
       {/* Hero */}
       <main className="flex-1">
@@ -82,29 +81,19 @@ export default async function LandingPage() {
           </p>
 
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            {user ? (
-              <Button size="lg" className="h-12 px-8 text-base" asChild>
-                <Link href="/dashboard">
-                  Go to Dashboard <ArrowRight className="ml-2" />
-                </Link>
-              </Button>
-            ) : (
-              <>
-                <Button size="lg" className="h-12 px-8 text-base" asChild>
-                  <Link href="/signup">
-                    Get Started Free <ArrowRight className="ml-2" />
-                  </Link>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="h-12 px-8 text-base"
-                  asChild
-                >
-                  <Link href="/login">Sign In</Link>
-                </Button>
-              </>
-            )}
+            <Button size="lg" className="h-12 px-8 text-base" asChild>
+              <Link href="/signup">
+                Get Started Free <ArrowRight className="ml-2" />
+              </Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="h-12 px-8 text-base"
+              asChild
+            >
+              <Link href="/login">Sign In</Link>
+            </Button>
           </div>
 
           {/* Mock editor preview */}

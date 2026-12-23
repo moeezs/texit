@@ -16,8 +16,7 @@ import {
   CardFooter,
 } from "@/components/ui/card";
 import { LogOut, Loader2, ArrowLeft, User as UserIcon } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { getSupabaseSetupErrorMessage } from "@/lib/supabase/env";
+import { authClient } from "@/lib/auth-client";
 
 interface UserProfile {
   id: string;
@@ -41,22 +40,14 @@ export default function ProfilePage() {
     let cancelled = false;
 
     async function loadProfile() {
-      let supabase;
-      try {
-        supabase = createSupabaseBrowserClient();
-      } catch {
-        return;
-      }
-
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        if (!cancelled) router.push("/login");
-        return;
-      }
-
       const response = await fetch("/api/profile", {
         credentials: "include",
       });
+
+      if (response.status === 401) {
+        if (!cancelled) router.push("/login");
+        return;
+      }
 
       const payload = (await response.json().catch(() => null)) as
         | { error?: string; profile?: UserProfile; aiRequestsCount?: number }
@@ -123,24 +114,14 @@ export default function ProfilePage() {
 
   const handleSignOut = async () => {
     setSaving(true);
-    let supabase;
-    try {
-      supabase = createSupabaseBrowserClient();
-    } catch {
-      setSaving(false);
-      setErrorMessage(getSupabaseSetupErrorMessage());
-      return;
-    }
-
-    const { error } = await supabase.auth.signOut();
+    const { error } = await authClient.signOut();
     if (error) {
       setSaving(false);
-      setErrorMessage(error.message);
+      setErrorMessage(error.message ?? "Failed to sign out.");
       return;
     }
 
     router.push("/login");
-    router.refresh();
   };
 
   const memberSince = profile?.created_at
