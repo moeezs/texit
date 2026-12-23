@@ -24,15 +24,9 @@ export default function LatexRenderer({ content }: LatexRendererProps) {
 
   if (!content.trim()) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-        <div className="size-16 rounded-2xl bg-muted/50 flex items-center justify-center">
-          <span className="text-2xl">∑</span>
-        </div>
-        <p className="text-sm">Your LaTeX preview will appear here</p>
-        <p className="text-xs text-muted-foreground/60">
-          Type LaTeX in the editor or use AI to generate it
-        </p>
-      </div>
+      <p className="latex-preview text-muted-foreground">
+        This page is blank. Type some LaTeX to fill it.
+      </p>
     );
   }
 
@@ -46,7 +40,7 @@ export default function LatexRenderer({ content }: LatexRendererProps) {
 
   return (
     <div
-      className="latex-preview prose prose-invert max-w-none text-foreground"
+      className="latex-preview"
       dangerouslySetInnerHTML={{ __html: rendered }}
     />
   );
@@ -401,7 +395,6 @@ function processEnvironment(
   if (envName === "tikzpicture") {
     return {
       html: `<div class="latex-tikz-placeholder">
-        <div class="latex-tikz-icon">📊</div>
         <p>TikZ diagram</p>
         <p class="latex-tikz-note">TikZ rendering requires a full TeX compiler</p>
       </div>`,
@@ -486,28 +479,65 @@ function splitItems(content: string): string[] {
   return items;
 }
 
-function processTabular(content: string): string {
-  // Strip column spec if present
-  let inner = content;
-  const colSpecMatch = inner.match(/^\s*\{[^}]*\}\s*/);
-  if (colSpecMatch) {
-    inner = inner.substring(colSpecMatch[0].length);
+/**
+ * Splits on a separator, but not inside braces, nested environments or an
+ * escaped character such as \\&.
+ */
+function splitTopLevel(text: string, separator: "&" | "\\\\"): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (depth === 0 && text.startsWith(separator, i)) {
+      parts.push(text.slice(start, i));
+      i += separator.length;
+      start = i;
+      continue;
+    }
+    if (text[i] === "\\") {
+      if (text.startsWith("\\begin{", i)) depth++;
+      else if (text.startsWith("\\end{", i)) depth = Math.max(0, depth - 1);
+      i += 2;
+      continue;
+    }
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}") depth = Math.max(0, depth - 1);
+    i++;
   }
+  parts.push(text.slice(start));
+  return parts;
+}
 
-  const rows = inner
-    .split(/\\\\/)
-    .map((r) => r.trim())
-    .filter((r) => r && !r.startsWith("\\hline"));
+const TABLE_RULE =
+  /^\s*\\(?:hline|toprule|midrule|bottomrule|(?:cline|cmidrule)(?:\([^)]*\))?\{[^}]*\})/;
+
+function processTabular(content: string): string {
+  // Strip the optional position and the column spec, e.g. [t]{|l|p{3cm}|}
+  let inner = content.replace(/^\s*\[[^\]]*\]/, "").trimStart();
+  const columns = extractBraceContent(inner, 0);
+  if (columns) inner = inner.slice(columns.endIndex);
 
   let html = '<table class="latex-tabular"><tbody>';
-  for (const row of rows) {
+  splitTopLevel(inner, "\\\\").forEach((part, index) => {
+    // Spacing after a line break, e.g. \\[4pt]
+    let row = index > 0 ? part.replace(/^\s*\[[^\]]*\]/, "") : part;
+    // Rules come before the row they sit above, so remove only the rule.
+    while (TABLE_RULE.test(row)) row = row.replace(TABLE_RULE, "");
+    if (!row.trim()) return;
+
     html += "<tr>";
-    const cells = row.split("&");
-    for (const cell of cells) {
-      html += `<td>${processInlineLatex(cell.trim())}</td>`;
+    for (const cell of splitTopLevel(row, "&")) {
+      const text = cell.trim();
+      const span = text.match(/^\\multicolumn\{(\d+)\}/);
+      const align = span && extractBraceContent(text, span[0].length);
+      const body = align && extractBraceContent(text, align.endIndex);
+      html += body
+        ? `<td colspan="${span[1]}">${processInlineLatex(body.content)}</td>`
+        : `<td>${processInlineLatex(text)}</td>`;
     }
     html += "</tr>";
-  }
+  });
   html += "</tbody></table>";
   return html;
 }
@@ -673,12 +703,17 @@ function extractBraceContent(
   };
 }
 
+/** Documents can come from anyone, so maths may only link to ordinary URLs. */
+const isSafeLink = (context: { command: string; protocol?: string }) =>
+  (context.command === "\\href" || context.command === "\\url") &&
+  ["http", "https", "mailto"].includes(context.protocol ?? "");
+
 function renderMathBlock(math: string): string {
   try {
     const html = katex.renderToString(math, {
       displayMode: true,
       throwOnError: false,
-      trust: true,
+      trust: isSafeLink,
       strict: false,
     });
     return `<div class="latex-math-block">${html}</div>`;
@@ -692,7 +727,7 @@ function renderMathInline(math: string): string {
     return katex.renderToString(math, {
       displayMode: false,
       throwOnError: false,
-      trust: true,
+      trust: isSafeLink,
       strict: false,
     });
   } catch {

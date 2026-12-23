@@ -1,19 +1,11 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { Logo } from "@/components/logo";
+import { AppHeader } from "@/components/app-header";
 import { RedirectIfSignedIn } from "@/components/redirect-if-signed-in";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { authClient } from "@/lib/auth-client";
 
 function GoogleIcon() {
@@ -75,36 +67,23 @@ export function GoogleSignInCard({
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6 py-12">
-      <div className="fixed inset-0 -z-10">
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[400px] bg-gradient-to-r from-purple-500/5 via-blue-500/5 to-cyan-500/5 rounded-full blur-3xl" />
-      </div>
-
+    <div className="grain flex min-h-screen flex-col bg-desk">
       <RedirectIfSignedIn />
+      <AppHeader home="/" />
 
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center space-y-3 pb-6">
-          <Link
-            href="/"
-            className="inline-flex items-center justify-center gap-2 mb-2 mt-4"
-          >
-            <Logo className="size-10 text-foreground" />
-          </Link>
-          <CardTitle className="text-2xl">{title}</CardTitle>
-          <CardDescription className="text-base">
-            {description}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 px-8 pb-8">
+      <main className="flex flex-1 items-center justify-center px-5 py-12">
+        <div className="w-full max-w-md border border-border bg-sheet px-7 py-12 shadow-sheet sm:px-12 sm:py-16">
+          <h1 className="font-tex text-4xl leading-tight">{title}</h1>
+          <p className="mt-3 text-base text-muted-foreground">{description}</p>
           <Button
             type="button"
             variant="outline"
-            className="w-full h-11 text-sm"
+            className="mt-9 mb-4 h-12 w-full gap-3 text-base"
             onClick={handleGoogleSignIn}
             disabled={loading}
           >
-            {loading ? <Loader2 className="size-4 animate-spin" /> : <GoogleIcon />}
-            <span className="ml-2">Continue with Google</span>
+            {loading ? <Loader2 className="animate-spin" /> : <GoogleIcon />}
+            Continue with Google
           </Button>
           {errorMessage ? (
             <p className="text-sm text-destructive">{errorMessage}</p>
@@ -113,8 +92,8 @@ export function GoogleSignInCard({
               <SignInFailedMessage />
             </Suspense>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </main>
     </div>
   );
 }

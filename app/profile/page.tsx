@@ -3,20 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Logo } from "@/components/logo";
+import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  CardFooter,
-} from "@/components/ui/card";
-import { LogOut, Loader2, ArrowLeft, User as UserIcon } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { MONTHLY_AI_LIMIT } from "@/lib/limits";
 
 interface UserProfile {
   id: string;
@@ -49,9 +42,11 @@ export default function ProfilePage() {
         return;
       }
 
-      const payload = (await response.json().catch(() => null)) as
-        | { error?: string; profile?: UserProfile; aiRequestsCount?: number }
-        | null;
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+        profile?: UserProfile;
+        aiRequestsCount?: number;
+      } | null;
 
       if (!response.ok) {
         if (!cancelled) {
@@ -101,13 +96,13 @@ export default function ProfilePage() {
       return;
     }
 
-    setSuccessMessage("Profile updated successfully");
+    setSuccessMessage("Name saved.");
 
     // Update local profile state
     if (profile) {
       setProfile({
         ...profile,
-        full_name: fullName
+        full_name: fullName,
       });
     }
   };
@@ -126,125 +121,111 @@ export default function ProfilePage() {
 
   const memberSince = profile?.created_at
     ? new Date(profile.created_at).toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    })
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
     : "";
 
-  const initial = profile?.full_name?.charAt(0)?.toUpperCase() ??
+  const initial =
+    profile?.full_name?.charAt(0)?.toUpperCase() ??
     profile?.email?.charAt(0)?.toUpperCase() ??
     "U";
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-50 border-b border-border/50 bg-background/80 backdrop-blur-xl">
-        <div className="mx-auto max-w-6xl flex items-center justify-between px-6 h-16">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <Logo className="size-9 text-foreground" />
-            <span className="text-lg font-semibold tracking-tight">TeXit</span>
-          </Link>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="default"
-              className="h-9"
-              onClick={handleSignOut}
-              disabled={saving}
-            >
-              <LogOut className="mr-1.5 size-4" />
-              Sign Out
-            </Button>
-          </div>
-        </div>
-      </header>
+    <div className="grain flex min-h-screen flex-col bg-desk">
+      <AppHeader home="/dashboard">
+        <Button variant="ghost" className="h-10 px-3" asChild>
+          <Link href="/dashboard">Documents</Link>
+        </Button>
+        <Button
+          variant="ghost"
+          className="h-10 px-3"
+          onClick={handleSignOut}
+          disabled={saving}
+        >
+          Sign out
+        </Button>
+      </AppHeader>
 
-      <main className="flex-1 py-12 px-6">
-        <div className="mx-auto max-w-2xl">
-          <div className="mb-8 flex items-center gap-4">
-            <Link href="/dashboard">
-              <Button variant="outline" size="icon" className="size-10 rounded-full">
-                <ArrowLeft className="size-4" />
-              </Button>
-            </Link>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Profile View</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Manage your personal information
+      <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10 sm:px-8 sm:py-14">
+        <h1 className="font-tex mb-10 text-4xl leading-tight sm:text-5xl">
+          Profile
+        </h1>
+
+        {loading ? (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Loading your profile
+          </p>
+        ) : !profile ? (
+          <p className="text-destructive">
+            {errorMessage || "Profile not found."}
+          </p>
+        ) : (
+          <div className="border border-border bg-sheet px-6 py-9 shadow-sheet sm:px-12 sm:py-12">
+            <div className="flex items-center gap-5">
+              {profile.avatar_url ? (
+                <img
+                  src={profile.avatar_url}
+                  alt=""
+                  className="size-16 rounded-full object-cover"
+                />
+              ) : (
+                <span className="font-tex flex size-16 shrink-0 items-center justify-center rounded-full bg-desk text-2xl">
+                  {initial}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-lg font-medium">{profile.email}</p>
+                <p className="text-sm text-muted-foreground">
+                  Joined {memberSince}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-9">
+              <p className="flex justify-between gap-4">
+                <span>Assistant requests this month</span>
+                <span>
+                  {aiRequestsCount} of {MONTHLY_AI_LIMIT}
+                </span>
               </p>
+              <div className="mt-2 h-1.5 bg-desk">
+                <div
+                  className="h-full bg-pen"
+                  style={{
+                    width: `${Math.min(100, (aiRequestsCount / MONTHLY_AI_LIMIT) * 100)}%`,
+                  }}
+                />
+              </div>
             </div>
+
+            <form onSubmit={handleSave} className="mt-9">
+              <Label htmlFor="fullName" className="text-base font-normal">
+                Your name
+              </Label>
+              <div className="mt-2 flex gap-3">
+                <Input
+                  id="fullName"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="h-11"
+                />
+                <Button type="submit" className="h-11 px-5" disabled={saving}>
+                  {saving && <Loader2 className="animate-spin" />}
+                  Save
+                </Button>
+              </div>
+              <p role="status" className="mt-3 min-h-5 text-sm">
+                {errorMessage ? (
+                  <span className="text-destructive">{errorMessage}</span>
+                ) : (
+                  successMessage
+                )}
+              </p>
+            </form>
           </div>
-
-          {loading ? (
-            <div className="flex justify-center py-20">
-              <Loader2 className="size-8 animate-spin text-muted-foreground" />
-            </div>
-          ) : !profile ? (
-            <Card>
-              <CardContent className="pt-6">
-                <p className="text-center text-muted-foreground">Profile not found.</p>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="border-border">
-              <form onSubmit={handleSave}>
-                <CardHeader className="flex flex-row items-center gap-6 pb-6">
-                  <div className="size-20 rounded-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center border border-border/50 shrink-0 mx-auto sm:mx-0">
-                    {profile.avatar_url ? (
-                      <img src={profile.avatar_url} alt="Avatar" className="w-full h-full rounded-full object-cover" />
-                    ) : (
-                      <span className="text-3xl font-medium">{initial}</span>
-                    )}
-                  </div>
-                  <div className="flex-1 text-center sm:text-left">
-                    <CardTitle className="text-xl">{profile.full_name || "New User"}</CardTitle>
-                    <CardDescription className="mt-1">
-                      {profile.email}
-                    </CardDescription>
-                    <div className="mt-2 text-xs text-muted-foreground/80 flex items-center justify-center sm:justify-start gap-1">
-                      <UserIcon className="size-3" />
-                      Member since {memberSince}
-                    </div>
-                    <div className="mt-3 flex items-center justify-center sm:justify-start">
-                      <div className="text-xs px-2.5 py-1 rounded-md bg-primary/10 text-primary font-medium border border-primary/20">
-                        {aiRequestsCount} / 10 AI Requests Used This Month
-                      </div>
-                    </div>
-                  </div>
-                </CardHeader>
-                <div className="h-px bg-border/50 w-full" />
-                <CardContent className="space-y-6 pt-6 px-8">
-                  <div className="space-y-2">
-                    <Label htmlFor="fullName">Display Name</Label>
-                    <Input
-                      id="fullName"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Your name"
-                      className="max-w-md h-11"
-                    />
-                  </div>
-
-                  {errorMessage ? (
-                    <p className="text-sm text-destructive">{errorMessage}</p>
-                  ) : null}
-                  {successMessage ? (
-                    <p className="text-sm text-emerald-500">{successMessage}</p>
-                  ) : null}
-                </CardContent>
-                <CardFooter className="bg-muted/30 px-8 py-5 mt-10 flex items-center justify-between border-t border-border/50">
-                  <p className="text-xs text-muted-foreground">
-                    Your name will be displayed on your generated documents.
-                  </p>
-                  <Button type="submit" disabled={saving}>
-                    {saving && <Loader2 className="mr-2 size-4 animate-spin" />}
-                    Save Changes
-                  </Button>
-                </CardFooter>
-              </form>
-            </Card>
-          )}
-        </div>
+        )}
       </main>
     </div>
   );

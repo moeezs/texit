@@ -12,7 +12,8 @@ import {
 } from "@/lib/db/schema";
 import { getOwnedProject, listMessages, toMessage } from "@/lib/projects";
 import { MAX_ATTACHMENTS } from "@/lib/uploads";
-import { countAiRequestsThisMonth, MONTHLY_AI_LIMIT } from "@/lib/usage";
+import { MONTHLY_AI_LIMIT } from "@/lib/limits";
+import { countAiRequestsThisMonth } from "@/lib/usage";
 
 type Context = RouteContext<"/api/projects/[id]/messages">;
 

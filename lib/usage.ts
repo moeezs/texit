@@ -2,8 +2,6 @@ import { and, count, eq, gte } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { chatMessages } from "@/lib/db/schema";
 
-export const MONTHLY_AI_LIMIT = 10;
-
 export async function countAiRequestsThisMonth(userId: string) {
   const today = new Date();
   const startOfMonth = new Date(

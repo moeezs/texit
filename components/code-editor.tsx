@@ -5,8 +5,9 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
-import { autocompletion, CompletionContext } from "@codemirror/autocomplete";
-import { StreamLanguage } from "@codemirror/language";
+import { autocompletion, closeBrackets, closeBracketsKeymap, CompletionContext } from "@codemirror/autocomplete";
+import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 
 function latexCompletions(context: CompletionContext) {
@@ -42,51 +43,43 @@ interface CodeEditorProps {
   onChange: (value: string) => void;
 }
 
-// Dark theme matching our app
-const darkTheme = EditorView.theme(
+// White ink on a black sheet, like the demo on the landing page.
+const inkTheme = EditorView.theme(
   {
     "&": {
       backgroundColor: "transparent",
-      color: "oklch(0.92 0 0)",
-      fontSize: "13.5px",
+      color: "oklch(0.96 0.003 260)",
+      fontSize: "14px",
       height: "100%",
     },
     ".cm-content": {
-      fontFamily: "var(--font-geist-mono), ui-monospace, monospace",
-      padding: "16px 0",
-      caretColor: "oklch(0.92 0 0)",
+      padding: "12px 0",
+      lineHeight: "1.7",
+      caretColor: "white",
     },
     ".cm-cursor, .cm-dropCursor": {
-      borderLeftColor: "oklch(0.92 0 0)",
+      borderLeftColor: "white",
       borderLeftWidth: "2px",
     },
     ".cm-gutters": {
       backgroundColor: "transparent",
-      color: "oklch(0.45 0 0)",
+      color: "oklch(0.6 0.01 260)",
       border: "none",
       paddingLeft: "8px",
     },
     ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 8px 0 4px",
+      padding: "0 10px 0 4px",
       minWidth: "32px",
     },
-    ".cm-activeLine": {
-      backgroundColor: "oklch(1 0 0 / 3%)",
-    },
+    ".cm-activeLine": { backgroundColor: "oklch(1 0 0 / 5%)" },
     ".cm-activeLineGutter": {
       backgroundColor: "transparent",
-      color: "oklch(0.7 0 0)",
+      color: "white",
     },
-    ".cm-selectionBackground": {
-      backgroundColor: "oklch(0.488 0.243 264.376 / 25%) !important",
+    ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+      backgroundColor: "oklch(0.51 0.19 27 / 55%) !important",
     },
-    "&.cm-focused .cm-selectionBackground": {
-      backgroundColor: "oklch(0.488 0.243 264.376 / 30%) !important",
-    },
-    ".cm-matchingBracket": {
-      backgroundColor: "oklch(1 0 0 / 10%)",
-      outline: "1px solid oklch(1 0 0 / 20%)",
-    },
+    ".cm-selectionMatch": { backgroundColor: "oklch(1 0 0 / 14%)" },
     ".cm-searchMatch": {
       backgroundColor: "oklch(0.8 0.15 80 / 30%)",
       outline: "1px solid oklch(0.8 0.15 80 / 50%)",
@@ -95,74 +88,58 @@ const darkTheme = EditorView.theme(
       backgroundColor: "oklch(0.8 0.15 80 / 50%)",
     },
     ".cm-panels": {
-      backgroundColor: "oklch(0.2 0 0)",
-      color: "oklch(0.85 0 0)",
-      borderBottom: "1px solid oklch(1 0 0 / 10%)",
-    },
-    ".cm-panels.cm-panels-top": {
-      borderBottom: "1px solid oklch(1 0 0 / 10%)",
+      backgroundColor: "oklch(0.27 0.008 260)",
+      color: "white",
+      border: "none",
     },
     ".cm-panel input, .cm-panel button": {
-      color: "oklch(0.92 0 0)",
-    },
-    ".cm-panel input": {
-      background: "oklch(0.16 0 0)",
-      border: "1px solid oklch(1 0 0 / 15%)",
+      color: "white",
+      background: "oklch(0.2 0.008 260)",
+      border: "1px solid oklch(1 0 0 / 25%)",
       borderRadius: "6px",
       padding: "4px 8px",
       fontSize: "13px",
     },
-    ".cm-panel input:focus": {
-      outline: "none",
-      borderColor: "oklch(1 0 0 / 30%)",
-    },
-    ".cm-panel button": {
-      background: "oklch(0.275 0 0)",
-      border: "1px solid oklch(1 0 0 / 10%)",
-      borderRadius: "6px",
-      padding: "4px 10px",
-      fontSize: "13px",
-      cursor: "pointer",
-    },
-    ".cm-panel button:hover": {
-      background: "oklch(0.32 0 0)",
-    },
-    ".cm-panel label": {
-      fontSize: "13px",
-    },
     ".cm-tooltip": {
-      backgroundColor: "oklch(0.2 0 0)",
-      border: "1px solid oklch(1 0 0 / 15%)",
-      borderRadius: "8px",
+      backgroundColor: "oklch(0.27 0.008 260)",
+      color: "white",
+      border: "1px solid oklch(1 0 0 / 20%)",
+      borderRadius: "6px",
+    },
+    ".cm-tooltip-autocomplete ul li[aria-selected]": {
+      backgroundColor: "oklch(0.51 0.19 27)",
     },
     ".cm-scroller": {
       overflow: "auto",
       fontFamily: "var(--font-geist-mono), ui-monospace, monospace",
     },
-    // LaTeX syntax highlighting
-    ".cm-keyword": { color: "oklch(0.7 0.15 250)" },     // commands \begin etc
-    ".cm-atom": { color: "oklch(0.75 0.12 150)" },         // special chars
-    ".cm-number": { color: "oklch(0.75 0.15 50)" },        // numbers
-    ".cm-tag": { color: "oklch(0.7 0.15 250)" },           // tags
-    ".cm-comment": { color: "oklch(0.5 0 0)", fontStyle: "italic" },
-    ".cm-string": { color: "oklch(0.75 0.12 150)" },
-    ".cm-bracket": { color: "oklch(0.65 0.12 50)" },
-    ".cm-variableName": { color: "oklch(0.85 0.08 200)" },
-    ".cm-propertyName": { color: "oklch(0.8 0.1 180)" },
-    ".cm-operator": { color: "oklch(0.7 0.1 30)" },
-    ".cm-meta": { color: "oklch(0.65 0.15 280)" },
-    ".cm-builtin": { color: "oklch(0.75 0.15 250)" },
   },
   { dark: true }
 );
+
+const inkHighlighting = HighlightStyle.define([
+  { tag: [tags.tagName, tags.keyword], color: "oklch(0.78 0.12 27)" },
+  {
+    tag: [
+      tags.atom,
+      tags.number,
+      tags.special(tags.variableName),
+      tags.standard(tags.variableName),
+    ],
+    color: "oklch(0.84 0.08 220)",
+  },
+  { tag: tags.bracket, color: "oklch(0.72 0.01 260)" },
+  { tag: tags.comment, color: "oklch(0.64 0.01 260)", fontStyle: "italic" },
+]);
 
 export default function CodeEditor({ value, onChange }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
 
-  // Keep ref updated
-  onChangeRef.current = onChange;
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   const openFind = useCallback(() => {
     if (viewRef.current) {
@@ -183,10 +160,13 @@ export default function CodeEditor({ value, onChange }: CodeEditorProps) {
         rectangularSelection(),
         highlightSelectionMatches(),
         history(),
+        closeBrackets(),
         autocompletion({ override: [latexCompletions] }),
         StreamLanguage.define(stex),
-        darkTheme,
+        syntaxHighlighting(inkHighlighting),
+        inkTheme,
         keymap.of([
+          ...closeBracketsKeymap,
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,
