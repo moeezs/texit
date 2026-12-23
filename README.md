@@ -31,7 +31,7 @@
 - **Frontend:** Next.js (App Router), React 19, Tailwind CSS, Radix UI
 - **Backend:** Next.js Route Handlers on Cloudflare Workers (via OpenNext), D1 with Drizzle, R2, Better Auth
 - **AI Integrations:** Groq API (GPT-OSS for text, Qwen for images)
-- **Editor & Rendering:** CodeMirror 6, Siglum (pdfLaTeX in WebAssembly), PDF.js, and KaTeX for thumbnails and chat snippets
+- **Editor & Rendering:** CodeMirror 6, Siglum (pdfLaTeX in WebAssembly), PDF.js, and KaTeX for the landing page demo
 
 ## 🛠️ Getting Started
 
@@ -103,7 +103,7 @@ Edit `lib/db/schema.ts`, then run `npm run db:generate` and `npm run db:migrate`
 ├── components/           # Reusable React components
 │   ├── ui/               # Base UI components (Radix/Shadcn)
 │   ├── code-editor.tsx   # CodeMirror integration
-│   └── latex-renderer.tsx# KaTeX preview
+│   └── pdf-view.tsx      # The compiled pages
 ├── lib/                  # Auth, database schema, AI and helpers
 ├── migrations/           # D1 database migrations
 ├── public/               # Static assets

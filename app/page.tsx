@@ -9,7 +9,6 @@ import {
 } from "@/components/landing-motion";
 import { FannedSheets, HeroSheet } from "@/components/landing-sheets";
 import { Logo } from "@/components/logo";
-import LatexRenderer from "@/components/latex-renderer";
 import { RedirectIfSignedIn } from "@/components/redirect-if-signed-in";
 import { TornEdge } from "@/components/torn-edge";
 import { Button } from "@/components/ui/button";
@@ -18,21 +17,21 @@ import { MONTHLY_AI_LIMIT } from "@/lib/limits";
 const examples = [
   {
     ask: "truth table for p implies q",
-    latex: `\\begin{tabular}{c c | c}
-$p$ & $q$ & $p \\rightarrow q$ \\\\ \\hline
-T & T & T \\\\
-T & F & F \\\\
-F & T & T \\\\
-F & F & T
-\\end{tabular}`,
+    image: "truth-table",
+    alt: "A truth table. p implies q is false only when p is true and q is false.",
+    width: 108.115,
   },
   {
     ask: "matrix that rotates by theta around the z axis",
-    latex: `$$R_z(\\theta) = \\begin{bmatrix} \\cos\\theta & -\\sin\\theta & 0 \\\\ \\sin\\theta & \\cos\\theta & 0 \\\\ 0 & 0 & 1 \\end{bmatrix}$$`,
+    image: "rotation",
+    alt: "The 3 by 3 rotation matrix R z of theta.",
+    width: 129.852,
   },
   {
     ask: "the epsilon delta definition of a limit",
-    latex: `$$\\begin{gathered} \\forall \\varepsilon > 0 \\;\\; \\exists \\delta > 0 : \\\\ 0 < |x - a| < \\delta \\implies |f(x) - L| < \\varepsilon \\end{gathered}$$`,
+    image: "limit",
+    alt: "For all epsilon greater than 0 there is a delta greater than 0 such that 0 < |x - a| < delta implies |f(x) - L| < epsilon.",
+    width: 159.271,
   },
 ];
 
@@ -117,14 +116,19 @@ export default function LandingPage() {
             <Marked mark="circle">in words.</Marked>
           </h2>
           <p className="mt-7 max-w-xl text-lg leading-relaxed text-pretty">
-            The assistant writes the LaTeX and shows it typeset, so you can
-            check it before you use it. You can also send it a photo of your
+            The assistant writes the LaTeX and shows it on your page, so you can
+              check it before you keep it. You can also send it a photo of your
             handwritten work. You get {MONTHLY_AI_LIMIT} requests a month.
           </p>
           <dl className="mt-14">
-            {examples.map(({ ask, latex }) => (
+            {examples.map(({ ask, image, alt, width }) => (
               <ExampleRow key={ask} ask={ask}>
-                <LatexRenderer content={latex} />
+                <img
+                  src={`/landing/${image}.svg`}
+                  alt={alt}
+                  style={{ width: `${width / 9}rem` }}
+                  className="max-w-full"
+                />
               </ExampleRow>
             ))}
           </dl>

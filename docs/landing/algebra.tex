@@ -1,0 +1,28 @@
+\documentclass{article}
+\usepackage[paperwidth=4.8in,paperheight=6.212in,hmargin=0.5in,top=0.5in,bottom=0.3in]{geometry}
+\usepackage{amsmath,amssymb}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\begin{document}
+\begin{center}
+  {\LARGE Linear Algebra\par}\vspace{6pt}
+  {\large Problem Set 4\par}
+\end{center}
+\vspace{4pt}
+\section*{Question 1}
+Find the eigenvalues of
+\[A = \begin{bmatrix} 2 & 1 \\ 1 & 2 \end{bmatrix}.\]
+We solve $\det(A - \lambda I) = 0$:
+\begin{align*}
+(2 - \lambda)^2 - 1 &= 0 \\
+2 - \lambda &= \pm 1 \\
+\lambda &= 1, \; 3.
+\end{align*}
+The eigenvectors are
+\[v_1 = \begin{bmatrix} 1 \\ -1 \end{bmatrix}, \quad v_3 = \begin{bmatrix} 1 \\ 1 \end{bmatrix}.\]
+They are orthogonal, as expected for a symmetric matrix.
+\section*{Question 2}
+The determinant is the product of the eigenvalues, so
+\[\det A = 1 \cdot 3 = 3.\]
+\end{document}

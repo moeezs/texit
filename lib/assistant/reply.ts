@@ -1,167 +1,148 @@
-import { definitions } from "../latex/source.ts";
-import { cleanLatex } from "./clean.ts";
+import { addPackages, missingPackages } from "../tex/packages.ts";
 
-export type ReplyPart =
-  | { type: "text"; text: string }
-  | { type: "code"; code: string; find?: string };
-
-export function parseReply(content: string): ReplyPart[] {
-  const parts: ReplyPart[] = [];
-  let find: string | undefined;
-  let rest = 0;
-  const addText = (text: string) => {
-    if (text.trim()) parts.push({ type: "text", text: text.trim() });
-  };
-  for (const match of content.matchAll(/```(\w*)[ \t]*\n([\s\S]*?)\n?```/g)) {
-    addText(content.slice(rest, match.index));
-    rest = match.index + match[0].length;
-    // A lone backslash at the end is left over from a symbol it dropped.
-    const code = match[2].replace(/(?<!\\)\\\s*$/, "").trimEnd();
-    if (match[1] === "find") {
-      find = code.trim() || undefined;
-    } else if (code.trim() && !/^(?:none|null)$/.test(code.trim())) {
-      parts.push({
-        type: "code",
-        code: cleanLatex(code),
-        ...(find && { find }),
-      });
-      find = undefined;
-    }
-  }
-  addText(content.slice(rest));
-  return parts;
+interface Block {
+  isFind: boolean;
+  code: string;
 }
 
-const HAS_TEXT_OR_DELIMITERS =
-  /\$|\\[[(]|\\(?:(?:sub)*section|paragraph|text(?:bf|it|tt)|emph|underline|item|noindent|maketitle|(?:re)?newcommand|label|ref|cite)\b|\\begin\{(?!(?:[pbBvV]?matrix|cases|array|aligned|gathered|split)\})|(?:^|\s)[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){2}/;
-
-/** The code, along with the bodies of the document's commands that it uses. */
-function withBodies(code: string, source: string) {
-  const commands = definitions(source);
-  const used = new Set<string>();
-  let all = code;
-  const read = (text: string) => {
-    for (const [, name] of text.matchAll(/\\([a-zA-Z]+)/g)) {
-      const body = commands.get(name);
-      if (body === undefined || used.has(name)) continue;
-      used.add(name);
-      all += `\n${body}`;
-      read(body);
-    }
-  };
-  read(code);
-  return all;
+/** What the AI said, and its code. Anything it writes after the code is dropped. */
+export function parseReply(content: string) {
+  const [text] = content.split("```", 1);
+  // Each block runs from its label to the next fence, so a missing or extra
+  // fence can't turn the rest of the reply inside out.
+  const pattern = /```(?:find|latex)\n/.test(content)
+    ? /```(find|latex)\n([\s\S]*?)(?=```|$)/g
+    : /```(\w*)\n([\s\S]*?)(?:```|$)/g;
+  const blocks = [...content.matchAll(pattern)]
+    .map(([, label, code]) => ({
+      isFind: label === "find",
+      code: label === "find" ? code.trim() : cleanLatex(code),
+    }))
+    .filter(({ code }) => code);
+  return { text: text.trim(), blocks };
 }
 
-export const withDelimiters = (code: string, source: string) =>
-  HAS_TEXT_OR_DELIMITERS.test(withBodies(code, source))
-    ? code
-    : `$$\n${code}\n$$`;
+/** Fixes characters the AI types as in ordinary text, which LaTeX misreads. */
+const cleanLatex = (code: string) =>
+  code
+    .replace(/[\u2010\u2011]/g, "-")
+    .replace(/[\u00a0\u2009\u202f]/g, " ")
+    .replace(/(?<=\s)~(?=\d)/g, "$\\sim$")
+    .replace(/(\d) ?%(?=[\s.,;)}]|$)/gm, "$1\\%")
+    .trim();
 
-export interface Edit {
-  kind: "insert" | "replace" | "selection" | "document";
-  from: number;
-  to: number;
-  text: string;
-}
-
-const plainHyphens = (text: string) => text.replace(/[\u2010\u2011]/g, "-");
-
-export function locate(source: string, find: string) {
-  const pattern = plainHyphens(find)
-    .trim()
+function locate(source: string, find: string, near: number) {
+  const pattern = find
+    .replace(/[\u2010\u2011]/g, "-")
     .split(/\s+/)
-    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .map((word) =>
+      word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/-/g, "[-\u2010\u2011]"),
+    )
     .join("\\s+");
-  if (!pattern) return null;
-  const matches = [...plainHyphens(source).matchAll(new RegExp(pattern, "g"))];
-  return matches.length === 1
-    ? { from: matches[0].index, to: matches[0].index + matches[0][0].length }
-    : null;
+  const matches = [...source.matchAll(new RegExp(pattern, "g"))];
+  const match =
+    matches.length === 1 ? matches[0] : matches.find((m) => m.index === near);
+  return match && { from: match.index, to: match.index + match[0].length };
+}
+
+/** On a line of its own, after the line that the cursor is on. */
+function insertAt(source: string, cursor: number, code: string) {
+  const begin = source.indexOf("\\begin{document}");
+  const start = begin < 0 ? 0 : begin + "\\begin{document}".length;
+  const last = source.lastIndexOf("\\end{document}");
+  const end = last < start ? source.length : last;
+  // A cursor at the very start usually means nobody has placed it yet.
+  const inBody = cursor > 0 && cursor >= start && cursor < end;
+  const lineEnd = source.indexOf("\n", cursor);
+  const pos = inBody && lineEnd >= 0 ? Math.min(lineEnd, end) : end;
+  const before = pos > 0 && source[pos - 1] !== "\n" ? "\n" : "";
+  const after = pos < source.length && source[pos] !== "\n" ? "\n" : "";
+  return { from: pos, to: pos, text: `${before}${code}${after}` };
 }
 
 /**
- * The AI is asked to put what it's replacing in a find block, but sometimes
- * gives the old and new versions as two ordinary blocks. If the first is
- * already in the document, it's the old version.
+ * The document with a reply's changes made, or null if they don't fit it any
+ * more. `selected` is the text that the reply was asked to change.
  */
-export function markReplacements(reply: string, source: string) {
-  const marked = reply.replace(
-    /```latex\n([\s\S]*?)\n?```((?:(?!```)[\s\S])*)(?=```latex\n)/g,
-    (match, code: string, between: string) =>
-      locate(source, code) ? `\`\`\`find\n${code}\n\`\`\`${between}` : match,
-  );
-  return marked.includes("```find\n")
-    ? marked.replace(
-        /^[*_#\s]*(?:find|replace|replacement|original|current|old|new|before|after)\b[^\n`]{0,60}:[*_ ]*\n+(?=```)/gim,
-        "",
-      )
-    : reply;
-}
-
-const MATHS_ENV =
-  /\\(begin|end)\{(?:equation|align|gather|multline|eqnarray|flalign|alignat|displaymath|math)\*?\}/g;
-
-export function isInMaths(source: string, pos: number) {
-  const before = source.slice(0, pos).replace(/\\\$/g, "  ");
-  const lastEnv = [...before.matchAll(MATHS_ENV)].at(-1);
-  if (lastEnv?.[1] === "begin") return true;
-  if (before.lastIndexOf("\\[") > before.lastIndexOf("\\]")) return true;
-  const paragraph = before.slice(before.search(/(?:(?!\n[ \t]*\n)[\s\S])*$/));
-  return (paragraph.match(/\$\$|\$/g) ?? []).length % 2 === 1;
-}
-
-export function planEdit(
+export function applyReply(
   source: string,
-  selection: { from: number; to: number },
-  code: string,
-  find?: string,
-): Edit | null {
-  code = code.trim();
-  if (code.includes("\\documentclass")) {
+  cursor: number,
+  blocks: Block[],
+  selected = "",
+) {
+  if (blocks.length === 1 && blocks[0].code.includes("\\documentclass")) {
+    const { code } = blocks[0];
     return code.includes("\\end{document}")
-      ? { kind: "document", from: 0, to: source.length, text: code }
+      ? { source: code, at: 0, made: 1, total: 1 }
       : null;
   }
 
-  const { from, to } = selection;
-  const isSelected = to > from;
-  if (find) {
-    const selected = source.slice(from, to).trim();
-    const target =
-      locate(source, find) ??
-      // The text is there more than once, but this one is still selected.
-      (isSelected && selected === find.trim() ? { from, to } : null);
-    if (target) return { kind: "replace", ...target, text: code };
-  }
-  if (isSelected) return { kind: "selection", from, to, text: code };
+  const hasFinds = blocks.some(({ isFind }) => isFind);
+  const changes: { find: string; code: string }[] = [];
+  let find = selected.trim();
+  blocks.forEach(({ isFind, code }, i) => {
+    // Some replies give the old and new versions without labelling the old one.
+    const isOld =
+      isFind ||
+      (!hasFinds &&
+        !find &&
+        i < blocks.length - 1 &&
+        locate(source, code, cursor));
+    if (isOld) {
+      find = code;
+    } else {
+      if (find !== code) changes.push({ find, code });
+      find = "";
+    }
+  });
 
-  const begin = source.indexOf("\\begin{document}");
-  const bodyStart = begin < 0 ? 0 : begin + "\\begin{document}".length;
-  const end = source.indexOf("\\end{document}", bodyStart);
-  const bodyEnd = end < 0 ? source.length : end;
-  // A cursor at the very start usually means nobody has placed it yet.
-  const inBody = from > 0 && from >= bodyStart && from <= bodyEnd;
-  let pos = inBody ? from : bodyEnd;
-
-  const text = isInMaths(source, pos) ? code : withDelimiters(code, source);
-  const isBlock = /^(?:\\begin|\\\[|\$\$|\\(?:sub)*section)/.test(text);
-  if (inBody && !isBlock && !text.includes("\n")) {
-    return { kind: "insert", from: pos, to: pos, text };
+  const replacements = changes.filter((change) => change.find);
+  const wanted = replacements.length ? replacements : changes.slice(0, 1);
+  const edits: { from: number; to: number; text: string }[] = [];
+  for (const { find, code } of wanted) {
+    const place = find && locate(source, find, cursor);
+    const edit = place
+      ? { ...place, text: code }
+      : find
+        ? null
+        : insertAt(source, cursor, code);
+    if (edit && !edits.some((e) => edit.from < e.to && e.from < edit.to)) {
+      edits.push(edit);
+    }
   }
+  if (!edits.length) return null;
 
-  if (inBody) {
-    const lineEnd = source.indexOf("\n", pos);
-    pos = Math.min(bodyEnd, lineEnd < 0 ? source.length : lineEnd);
+  const made = edits.length;
+  const at = Math.min(...edits.map(({ from }) => from));
+  const packages = addPackages(
+    source,
+    missingPackages(source, edits.map(({ text }) => text).join("\n")),
+  );
+  if (packages && packages.from <= at) edits.push(packages);
+  const result = edits
+    .toSorted((a, b) => b.from - a.from)
+    .reduce(
+      (text, edit) => text.slice(0, edit.from) + edit.text + text.slice(edit.to),
+      source,
+    );
+  return { source: result, at, made, total: wanted.length };
+}
+
+/** The smallest single edit that turns one text into the other. */
+export function difference(before: string, after: string) {
+  let from = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (from < shortest && before[from] === after[from]) from++;
+  let same = 0;
+  while (
+    same < shortest - from &&
+    before.at(-1 - same) === after.at(-1 - same)
+  ) {
+    same++;
   }
-  const lineStart = source.lastIndexOf("\n", pos - 1) + 1;
-  const isBlankLine = !source.slice(lineStart, pos).trim();
-  const before = isBlankLine ? "" : isBlock ? "\n" : "\n\n";
-  const after = pos < source.length && source[pos] !== "\n" ? "\n" : "";
   return {
-    kind: "insert",
-    from: pos,
-    to: pos,
-    text: `${before}${text}${after}`,
+    from,
+    to: before.length - same,
+    text: after.slice(from, after.length - same),
   };
 }

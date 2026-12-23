@@ -84,7 +84,7 @@ interface Change {
 }
 
 export interface CodeEditorHandle {
-  edit: (change: Change, others?: Change[]) => void;
+  edit: (change: Change) => void;
   goToLine: (line: number) => void;
 }
 
@@ -205,22 +205,15 @@ export default function CodeEditor({
   useImperativeHandle(
     ref,
     () => ({
-      edit(change, others = []) {
+      edit({ from, to, text }) {
         const view = viewRef.current;
         if (!view) return;
-        const changes = view.state.changes(
-          [change, ...others].map(({ from, to, text }) => ({
-            from,
-            to,
-            insert: text,
-          })),
-        );
-        const end = changes.mapPos(change.to, 1);
+        const end = from + text.length;
         view.dispatch({
-          changes,
+          changes: { from, to, insert: text },
           selection: { anchor: end },
           annotations: isolateHistory.of("full"),
-          effects: EditorView.scrollIntoView(end - change.text.length, {
+          effects: EditorView.scrollIntoView(from, {
             y: "center",
           }),
         });

@@ -6,9 +6,6 @@ export interface TexProblem {
   addPackage?: string;
 }
 
-const UNCLOSED =
-  /Missing \} inserted|Runaway argument|File ended while scanning|Paragraph ended before/;
-
 const EXPLANATIONS: [RegExp, string | ((match: RegExpMatchArray) => string)][] =
   [
     [
@@ -34,7 +31,10 @@ const EXPLANATIONS: [RegExp, string | ((match: RegExpMatchArray) => string)][] =
       ([, opened, closed]) =>
         `\\begin{${opened}} is closed by \\end{${closed}}. They need to match.`,
     ],
-    [UNCLOSED, "A { is never closed. Add the missing }."],
+    [
+      /Missing \} inserted|Runaway argument|File ended while scanning|Paragraph ended before/,
+      "A { is never closed. Add the missing }, or write \\% if you meant a percent sign.",
+    ],
     [/Too many \}'s|Extra \}/, "There's a } without a { before it."],
     [
       /(?:Extra|Misplaced) alignment tab/,
@@ -103,36 +103,11 @@ function explain(error: string, log: string): TexProblem {
   };
 }
 
-/** "Up 30% this year}" hides its } from LaTeX, and the error names a later line. */
-function findBarePercent(source: string): TexProblem | null {
-  const lines = source.split("\n");
-  const index = lines.findIndex((line) => {
-    const [, before, after] = line.match(/^((?:[^%\\]|\\.)*\d\s*)%(.*)$/) ?? [];
-    return (
-      before !== undefined &&
-      (before.match(/(?<!\\)\{/g)?.length ?? 0) >
-        (before.match(/(?<!\\)\}/g)?.length ?? 0) &&
-      after.includes("}")
-    );
-  });
-  return index < 0
-    ? null
-    : {
-        line: index + 1,
-        message:
-          "The % here hides the rest of the line, including a }. Write \\% for a percent sign.",
-      };
-}
-
 export function explainFailure(
   error: string,
   log: string,
   source: string,
 ): TexProblem {
-  if (UNCLOSED.test(`${error}\n${log}`)) {
-    const percent = findBarePercent(source);
-    if (percent) return percent;
-  }
   const located = `${error}\n${log}`.match(
     /^\/?document\.tex:(\d+): (?! *==>)(.*)$/m,
   );
