@@ -16,6 +16,9 @@ export type CompileOutcome =
   | { pdf: Uint8Array<ArrayBuffer> }
   | { problem: TexProblem };
 
+const MAX_RECENT = 4;
+const recent = new Map<string, CompileOutcome>();
+
 let engine: Promise<SiglumCompiler> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 let onActivity = () => {};
@@ -118,7 +121,13 @@ async function compileNow(source: string): Promise<CompileOutcome> {
 
 /** Compiles one document at a time. Rejects if LaTeX itself can't be loaded. */
 export function compileLatex(source: string) {
-  const outcome = queue.then(() => compileNow(source));
+  const outcome = queue.then(async () => {
+    const result = recent.get(source) ?? (await compileNow(source));
+    recent.delete(source);
+    recent.set(source, result);
+    if (recent.size > MAX_RECENT) recent.delete(recent.keys().next().value!);
+    return result;
+  });
   queue = outcome.catch(() => {});
   return outcome;
 }

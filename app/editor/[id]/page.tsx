@@ -16,7 +16,7 @@ import { Logo } from "@/components/logo";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import LatexRenderer from "@/components/latex-renderer";
+import SnippetPreview from "@/components/snippet-preview";
 import PdfView from "@/components/pdf-view";
 import CodeEditor, { type CodeEditorHandle } from "@/components/code-editor";
 import {
@@ -32,9 +32,10 @@ import {
 import {
   parseReply,
   planEdit,
-  withDelimiters,
   type Edit,
 } from "@/lib/assistant/reply";
+import { newFigures } from "@/lib/assistant/clean";
+import { compileLatex } from "@/lib/tex/compiler";
 import { usePdf } from "@/lib/tex/use-pdf";
 import { isBlank } from "@/lib/tex/document";
 import type { TexProblem } from "@/lib/tex/errors";
@@ -97,23 +98,54 @@ function SnippetBox({
   find,
   source,
   selection,
+  userText,
+  canCompile,
+  onCheck,
   onEdit,
+  onAsk,
 }: {
   code: string;
   find?: string;
   source: string;
   selection: Range;
+  userText: string;
+  canCompile: boolean;
+  onCheck: (edit: Edit) => Promise<TexProblem | null>;
   onEdit: (edit: Edit) => void;
+  onAsk: (prompt: string) => void;
 }) {
   const edit = useMemo(
     () => planEdit(source, selection, code, find),
     [source, selection, code, find],
   );
   const [done, setDone] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [breaks, setBreaks] = useState<TexProblem | null>(null);
+  // Only for rewrites, and only as it was before the change went in.
+  const [figures] = useState(() =>
+    edit?.kind === "replace" || edit?.kind === "selection"
+      ? newFigures(code, `${source}\n${userText}`)
+      : [],
+  );
 
-  const handleEdit = () => {
+  // The document may change while the edit is being checked.
+  const latest = useRef({ edit, onEdit });
+  useEffect(() => {
+    latest.current = { edit, onEdit };
+  });
+
+  const handleEdit = async (check: boolean) => {
     if (!edit) return;
-    onEdit(edit);
+    if (check) {
+      setChecking(true);
+      const problem = await onCheck(edit);
+      setChecking(false);
+      setBreaks(problem);
+      if (problem) return;
+    }
+    setBreaks(null);
+    if (!latest.current.edit) return;
+    latest.current.onEdit(latest.current.edit);
     setDone(EDIT_LABELS[edit.kind][1]);
     setTimeout(() => setDone(""), 2000);
   };
@@ -144,19 +176,67 @@ function SnippetBox({
             {copied ? "Copied" : "Copy"}
           </Button>
           {edit || done ? (
-            <Button size="sm" onClick={handleEdit} disabled={Boolean(done)}>
-              {done || (edit && EDIT_LABELS[edit.kind][0])}
+            <Button
+              size="sm"
+              onClick={() => void handleEdit(true)}
+              disabled={Boolean(done) || checking}
+            >
+              {checking
+                ? "Checking…"
+                : done || (edit && EDIT_LABELS[edit.kind][0])}
             </Button>
           ) : null}
         </div>
       </div>
+      {breaks ? (
+        <div role="alert" className="border-b border-border px-4 py-3 text-sm">
+          <p>
+            <span className="font-medium text-destructive">
+              Not added, because it would break your document.
+            </span>{" "}
+            {breaks.message}
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Button
+              size="sm"
+              onClick={() =>
+                onAsk(
+                  `Your last LaTeX doesn't compile in my document. The error is: ${breaks.message} Please fix it.`,
+                )
+              }
+            >
+              Ask for a fix
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleEdit(false)}
+            >
+              Add anyway
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {figures.length ? (
+        <p role="note" className="border-b border-border px-4 py-2.5 text-sm">
+          <span className="font-medium text-destructive">Check these:</span>{" "}
+          {figures.join(", ")}. {figures.length > 1 ? "They aren’t" : "It isn’t"}{" "}
+          in your document, so the AI may have made{" "}
+          {figures.length > 1 ? "them" : "it"} up.
+        </p>
+      ) : null}
       <div className="overflow-x-auto px-4 py-3">
         {view === "code" ? (
           <pre className="font-mono text-sm leading-relaxed whitespace-pre-wrap">
             {code}
           </pre>
         ) : (
-          <LatexRenderer content={withDelimiters(code)} />
+          <SnippetPreview
+            code={code}
+            source={source}
+            edit={edit}
+            canCompile={canCompile}
+          />
         )}
       </div>
     </div>
@@ -219,6 +299,7 @@ function SaveIndicator({
 }
 
 const DEFAULT_PAGE_WIDTH = 816;
+const CHECK_MS = 10_000;
 
 function ProblemBar({
   problem,
@@ -309,6 +390,7 @@ export default function EditorPage() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<CodeEditorHandle>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [selection, setSelection] = useState<Range>({ from: 0, to: 0 });
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -747,18 +829,45 @@ export default function EditorPage() {
     requestAnimationFrame(() => editorRef.current?.goToLine(line));
   };
 
-  const handleEdit = (edit: Edit) => {
+  const packagesFor = (edit: Edit) => {
     const packages =
       edit.kind === "document"
         ? null
         : addPackages(latexCode, missingPackages(latexCode, edit.text));
-    editorRef.current?.edit(
-      edit,
-      packages && (packages.from < edit.from || packages.from > edit.to)
-        ? [packages]
-        : [],
-    );
+    return packages && (packages.from < edit.from || packages.from > edit.to)
+      ? [packages]
+      : [];
   };
+
+  const handleEdit = (edit: Edit) =>
+    editorRef.current?.edit(edit, packagesFor(edit));
+
+  /** What would go wrong, if the document compiles now and wouldn't after. */
+  const checkEdit = async (edit: Edit) => {
+    if (!pdf || problem || offline) return null;
+    const edited = [edit, ...packagesFor(edit)]
+      .toSorted((a, b) => b.from - a.from)
+      .reduce(
+        (text, change) =>
+          text.slice(0, change.from) + change.text + text.slice(change.to),
+        latexCode,
+      );
+    const outcome = await Promise.race([
+      compileLatex(edited).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(resolve, CHECK_MS, null)),
+    ]);
+    return outcome && "problem" in outcome ? outcome.problem : null;
+  };
+
+  const askFor = (text: string) => {
+    setPrompt(text);
+    promptRef.current?.focus();
+  };
+
+  const userText = messages
+    .filter((message) => message.role === "user")
+    .map((message) => message.content)
+    .join("\n");
 
   const missingPackage = problem?.addPackage
     ? addPackages(latexCode, [problem.addPackage])
@@ -822,7 +931,11 @@ export default function EditorPage() {
           find={part.find ?? metadata?.replaces}
           source={latexCode}
           selection={selection}
+          userText={userText}
+          canCompile={!offline && Boolean(pdf || problem)}
+          onCheck={checkEdit}
           onEdit={handleEdit}
+          onAsk={askFor}
         />
       ) : (
         <p key={index} className="mb-1.5 whitespace-pre-wrap">
@@ -1090,6 +1203,7 @@ export default function EditorPage() {
                   <Paperclip />
                 </Button>
                 <Textarea
+                  ref={promptRef}
                   id="ai-prompt"
                   aria-label="Ask the assistant"
                   placeholder="Ask for a table, a matrix, a proof layout"

@@ -127,6 +127,21 @@ export function findDollar(src: string, from: number) {
   return first;
 }
 
+/** The document's own commands, and what each one stands for. */
+export function definitions(preamble: string) {
+  const found = new Map<string, string>();
+  for (const match of preamble.matchAll(
+    /\\(?:(?:re)?new|provide)command\*?(?![a-zA-Z])/g,
+  )) {
+    const cursor = { src: preamble, pos: match.index + match[0].length };
+    const name = readArg(cursor).trim().slice(1);
+    readOption(cursor);
+    readOption(cursor);
+    found.set(name, readArg(cursor));
+  }
+  return found;
+}
+
 const MAX_EXPANSIONS = 5_000;
 const MAX_EXPANDED_LENGTH = 500_000;
 

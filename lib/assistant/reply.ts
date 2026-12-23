@@ -1,3 +1,6 @@
+import { definitions } from "../latex/source.ts";
+import { cleanLatex } from "./clean.ts";
+
 export type ReplyPart =
   | { type: "text"; text: string }
   | { type: "code"; code: string; find?: string };
@@ -17,7 +20,11 @@ export function parseReply(content: string): ReplyPart[] {
     if (match[1] === "find") {
       find = code.trim() || undefined;
     } else if (code.trim() && !/^(?:none|null)$/.test(code.trim())) {
-      parts.push({ type: "code", code, ...(find && { find }) });
+      parts.push({
+        type: "code",
+        code: cleanLatex(code),
+        ...(find && { find }),
+      });
       find = undefined;
     }
   }
@@ -28,8 +35,28 @@ export function parseReply(content: string): ReplyPart[] {
 const HAS_TEXT_OR_DELIMITERS =
   /\$|\\[[(]|\\(?:(?:sub)*section|paragraph|text(?:bf|it|tt)|emph|underline|item|noindent|maketitle|(?:re)?newcommand|label|ref|cite)\b|\\begin\{(?!(?:[pbBvV]?matrix|cases|array|aligned|gathered|split)\})|(?:^|\s)[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){2}/;
 
-export const withDelimiters = (code: string) =>
-  HAS_TEXT_OR_DELIMITERS.test(code) ? code : `$$\n${code}\n$$`;
+/** The code, along with the bodies of the document's commands that it uses. */
+function withBodies(code: string, source: string) {
+  const commands = definitions(source);
+  const used = new Set<string>();
+  let all = code;
+  const read = (text: string) => {
+    for (const [, name] of text.matchAll(/\\([a-zA-Z]+)/g)) {
+      const body = commands.get(name);
+      if (body === undefined || used.has(name)) continue;
+      used.add(name);
+      all += `\n${body}`;
+      read(body);
+    }
+  };
+  read(code);
+  return all;
+}
+
+export const withDelimiters = (code: string, source: string) =>
+  HAS_TEXT_OR_DELIMITERS.test(withBodies(code, source))
+    ? code
+    : `$$\n${code}\n$$`;
 
 export interface Edit {
   kind: "insert" | "replace" | "selection" | "document";
@@ -38,14 +65,16 @@ export interface Edit {
   text: string;
 }
 
-function locate(source: string, find: string) {
-  const pattern = find
+const plainHyphens = (text: string) => text.replace(/[\u2010\u2011]/g, "-");
+
+export function locate(source: string, find: string) {
+  const pattern = plainHyphens(find)
     .trim()
     .split(/\s+/)
     .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("\\s+");
   if (!pattern) return null;
-  const matches = [...source.matchAll(new RegExp(pattern, "g"))];
+  const matches = [...plainHyphens(source).matchAll(new RegExp(pattern, "g"))];
   return matches.length === 1
     ? { from: matches[0].index, to: matches[0].index + matches[0][0].length }
     : null;
@@ -73,7 +102,7 @@ export function markReplacements(reply: string, source: string) {
 const MATHS_ENV =
   /\\(begin|end)\{(?:equation|align|gather|multline|eqnarray|flalign|alignat|displaymath|math)\*?\}/g;
 
-function isInMaths(source: string, pos: number) {
+export function isInMaths(source: string, pos: number) {
   const before = source.slice(0, pos).replace(/\\\$/g, "  ");
   const lastEnv = [...before.matchAll(MATHS_ENV)].at(-1);
   if (lastEnv?.[1] === "begin") return true;
@@ -115,7 +144,7 @@ export function planEdit(
   const inBody = from > 0 && from >= bodyStart && from <= bodyEnd;
   let pos = inBody ? from : bodyEnd;
 
-  const text = isInMaths(source, pos) ? code : withDelimiters(code);
+  const text = isInMaths(source, pos) ? code : withDelimiters(code, source);
   const isBlock = /^(?:\\begin|\\\[|\$\$|\\(?:sub)*section)/.test(text);
   if (inBody && !isBlock && !text.includes("\n")) {
     return { kind: "insert", from: pos, to: pos, text };
