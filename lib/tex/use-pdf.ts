@@ -10,6 +10,8 @@ export interface PdfState {
   problem: TexProblem | null;
   offline: boolean;
   busy: boolean;
+  /** The source that `pdf` and `problem` are about. */
+  checked: string | null;
 }
 
 export function usePdf(source: string, enabled: boolean) {
@@ -18,6 +20,7 @@ export function usePdf(source: string, enabled: boolean) {
     problem: null,
     offline: false,
     busy: false,
+    checked: null,
   });
   const latest = useRef(source);
   const compiled = useRef<{ source: string; pdf: PdfState["pdf"] } | null>(null);
@@ -33,7 +36,13 @@ export function usePdf(source: string, enabled: boolean) {
         const current = latest.current;
         if (isBlank(current)) {
           compiled.current = { source: current, pdf: null };
-          setState({ pdf: null, problem: null, offline: false, busy: false });
+          setState({
+            pdf: null,
+            problem: null,
+            offline: false,
+            busy: false,
+            checked: current,
+          });
           continue;
         }
         setState((prev) => ({ ...prev, busy: true, offline: false }));
@@ -46,6 +55,7 @@ export function usePdf(source: string, enabled: boolean) {
             problem: "problem" in outcome ? outcome.problem : null,
             offline: false,
             busy: false,
+            checked: current,
           }));
         } catch {
           setState((prev) => ({ ...prev, offline: true, busy: false }));

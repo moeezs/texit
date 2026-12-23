@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { AppHeader } from "@/components/app-header";
-import LatexRenderer from "@/components/latex-renderer";
 import { Button } from "@/components/ui/button";
 import { Loader2, MoreHorizontal, Search } from "lucide-react";
 import {
@@ -57,17 +56,10 @@ function Thumbnail({ project, src }: { project: ProjectCard; src?: string }) {
       />
     );
   }
-  const onlyPreamble =
-    project.snippet.includes("\\documentclass") &&
-    !project.snippet.includes("\\begin{document}");
   return (
-    <div inert>
-      {onlyPreamble ? (
-        <p className="font-tex text-center text-[6cqw]">{project.title}</p>
-      ) : (
-        <LatexRenderer content={project.snippet} />
-      )}
-    </div>
+    <p className="font-tex pt-[10cqw] text-center text-[6cqw]">
+      {project.title}
+    </p>
   );
 }
 

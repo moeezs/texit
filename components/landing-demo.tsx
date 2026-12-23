@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useInView } from "motion/react";
-import LatexRenderer from "@/components/latex-renderer";
+import { DemoPage } from "@/components/demo-page";
 import { PenMark, usePrefersReducedMotion } from "@/components/landing-motion";
 
 const QUESTION = `\\section*{Question 2}
@@ -72,7 +72,7 @@ export function LandingDemo() {
         />
       </div>
       <div className="relative min-h-[27rem] min-w-0 overflow-x-auto bg-sheet px-6 py-8 sm:px-10 sm:py-10">
-        <LatexRenderer content={edited ?? finishedLines(source)} />
+        <DemoPage source={edited ?? finishedLines(source)} />
         {edited === null && !typing ? (
           <PenMark
             viewBox="0 0 60 50"

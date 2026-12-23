@@ -9,14 +9,13 @@ import {
   type CSSProperties,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
-  useMemo,
 } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import SnippetPreview from "@/components/snippet-preview";
+import { AssistantReply } from "@/components/assistant-reply";
 import PdfView from "@/components/pdf-view";
 import CodeEditor, { type CodeEditorHandle } from "@/components/code-editor";
 import {
@@ -29,17 +28,11 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import {
-  parseReply,
-  planEdit,
-  type Edit,
-} from "@/lib/assistant/reply";
-import { newFigures } from "@/lib/assistant/clean";
-import { compileLatex } from "@/lib/tex/compiler";
+import { difference } from "@/lib/assistant/reply";
 import { usePdf } from "@/lib/tex/use-pdf";
 import { isBlank } from "@/lib/tex/document";
 import type { TexProblem } from "@/lib/tex/errors";
-import { addPackages, missingPackages } from "@/lib/tex/packages";
+import { addPackages } from "@/lib/tex/packages";
 import { useAutosave, type SaveStatus } from "@/lib/use-autosave";
 import { WELCOME_MESSAGE } from "@/lib/editor-defaults";
 import { pdfToImages } from "@/lib/pdf-to-images";
@@ -61,186 +54,9 @@ interface ChatMessage {
   };
 }
 
-/** Shows `code` and **bold** in the AI's plain-text sentences. */
-function FormattedText({ text }: { text: string }) {
-  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((part, i) => {
-    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
-      return (
-        <code
-          key={i}
-          className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    return part;
-  });
-}
-
-const EDIT_LABELS: Record<Edit["kind"], [string, string]> = {
-  insert: ["Insert", "Inserted"],
-  replace: ["Replace", "Replaced"],
-  selection: ["Replace selection", "Replaced"],
-  document: ["Replace document", "Replaced"],
-};
-
 interface Range {
   from: number;
   to: number;
-}
-
-function SnippetBox({
-  code,
-  find,
-  source,
-  selection,
-  userText,
-  canCompile,
-  onCheck,
-  onEdit,
-  onAsk,
-}: {
-  code: string;
-  find?: string;
-  source: string;
-  selection: Range;
-  userText: string;
-  canCompile: boolean;
-  onCheck: (edit: Edit) => Promise<TexProblem | null>;
-  onEdit: (edit: Edit) => void;
-  onAsk: (prompt: string) => void;
-}) {
-  const edit = useMemo(
-    () => planEdit(source, selection, code, find),
-    [source, selection, code, find],
-  );
-  const [done, setDone] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [breaks, setBreaks] = useState<TexProblem | null>(null);
-  // Only for rewrites, and only as it was before the change went in.
-  const [figures] = useState(() =>
-    edit?.kind === "replace" || edit?.kind === "selection"
-      ? newFigures(code, `${source}\n${userText}`)
-      : [],
-  );
-
-  // The document may change while the edit is being checked.
-  const latest = useRef({ edit, onEdit });
-  useEffect(() => {
-    latest.current = { edit, onEdit };
-  });
-
-  const handleEdit = async (check: boolean) => {
-    if (!edit) return;
-    if (check) {
-      setChecking(true);
-      const problem = await onCheck(edit);
-      setChecking(false);
-      setBreaks(problem);
-      if (problem) return;
-    }
-    setBreaks(null);
-    if (!latest.current.edit) return;
-    latest.current.onEdit(latest.current.edit);
-    setDone(EDIT_LABELS[edit.kind][1]);
-    setTimeout(() => setDone(""), 2000);
-  };
-
-  const [view, setView] = useState<"code" | "render">("render");
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="my-3 overflow-hidden rounded-md bg-sheet shadow-sheet ring-1 ring-foreground/10">
-      <div className="flex items-center justify-between border-b border-border px-1.5 py-1.5">
-        <Segments
-          label="Show"
-          value={view}
-          onChange={setView}
-          options={[
-            ["render", "Typeset"],
-            ["code", "Source"],
-          ]}
-        />
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={handleCopy}>
-            {copied ? "Copied" : "Copy"}
-          </Button>
-          {edit || done ? (
-            <Button
-              size="sm"
-              onClick={() => void handleEdit(true)}
-              disabled={Boolean(done) || checking}
-            >
-              {checking
-                ? "Checking…"
-                : done || (edit && EDIT_LABELS[edit.kind][0])}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-      {breaks ? (
-        <div role="alert" className="border-b border-border px-4 py-3 text-sm">
-          <p>
-            <span className="font-medium text-destructive">
-              Not added, because it would break your document.
-            </span>{" "}
-            {breaks.message}
-          </p>
-          <div className="mt-2 flex gap-2">
-            <Button
-              size="sm"
-              onClick={() =>
-                onAsk(
-                  `Your last LaTeX doesn't compile in my document. The error is: ${breaks.message} Please fix it.`,
-                )
-              }
-            >
-              Ask for a fix
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void handleEdit(false)}
-            >
-              Add anyway
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {figures.length ? (
-        <p role="note" className="border-b border-border px-4 py-2.5 text-sm">
-          <span className="font-medium text-destructive">Check these:</span>{" "}
-          {figures.join(", ")}. {figures.length > 1 ? "They aren’t" : "It isn’t"}{" "}
-          in your document, so the AI may have made{" "}
-          {figures.length > 1 ? "them" : "it"} up.
-        </p>
-      ) : null}
-      <div className="overflow-x-auto px-4 py-3">
-        {view === "code" ? (
-          <pre className="font-mono text-sm leading-relaxed whitespace-pre-wrap">
-            {code}
-          </pre>
-        ) : (
-          <SnippetPreview
-            code={code}
-            source={source}
-            edit={edit}
-            canCompile={canCompile}
-          />
-        )}
-      </div>
-    </div>
-  );
 }
 
 function Segments<T extends string>({
@@ -299,7 +115,6 @@ function SaveIndicator({
 }
 
 const DEFAULT_PAGE_WIDTH = 816;
-const CHECK_MS = 10_000;
 
 function ProblemBar({
   problem,
@@ -309,7 +124,7 @@ function ProblemBar({
 }: {
   problem: TexProblem;
   stale: boolean;
-  onShow: (line: number) => void;
+  onShow?: (line: number) => void;
   onAddPackage?: () => void;
 }) {
   const { line, message } = problem;
@@ -331,7 +146,7 @@ function ProblemBar({
         ) : null}
       </p>
       <div className="flex gap-2">
-        {line ? (
+        {line && onShow ? (
           <Button variant="outline" size="sm" onClick={() => onShow(line)}>
             Go to line
           </Button>
@@ -382,15 +197,20 @@ export default function EditorPage() {
     },
   ]);
   const { saveStatus, saveNow, markSaved } = useAutosave(projectId, latexCode);
-  const { pdf, problem, offline, busy, compile } = usePdf(
-    latexCode,
+  // The document with an AI reply's changes, until they are kept or discarded.
+  const [proposal, setProposal] = useState<{
+    messageId: string;
+    source: string;
+  } | null>(null);
+  const shownSource = proposal?.source ?? latexCode;
+  const { pdf, problem, offline, busy, compile, checked } = usePdf(
+    shownSource,
     !loadingProject && paneWidth > 0,
   );
   const [exporting, setExporting] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<CodeEditorHandle>(null);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [selection, setSelection] = useState<Range>({ from: 0, to: 0 });
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -586,7 +406,8 @@ export default function EditorPage() {
           document: {
             source: latexCode,
             ...selection,
-            ...(problem && {
+            ...(problem &&
+              !proposal && {
               problem: `${problem.line ? `Line ${problem.line}: ` : ""}${problem.message}`,
             }),
           },
@@ -641,6 +462,7 @@ export default function EditorPage() {
     latexCode,
     selection,
     problem,
+    proposal,
   ]);
 
   const addFiles = async (files: File[]) => {
@@ -789,11 +611,14 @@ export default function EditorPage() {
 
   const keepThumbnail = useCallback(
     (page: HTMLCanvasElement) =>
-      void saveThumbnail(projectId, page).catch(() => {}),
-    [projectId],
+      proposal
+        ? undefined
+        : void saveThumbnail(projectId, page).catch(() => {}),
+    [projectId, proposal],
   );
 
   const handleDownload = useCallback(async () => {
+    if (proposal) return;
     setExporting(true);
     const data = await compile();
     setExporting(false);
@@ -809,7 +634,7 @@ export default function EditorPage() {
     link.download = `${projectTitle.trim().replace(/[\\/:*?"<>|]+/g, "-") || "Untitled document"}.pdf`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }, [compile, projectTitle]);
+  }, [compile, projectTitle, proposal]);
 
   // The browser would print the editor, not the document.
   useEffect(() => {
@@ -829,45 +654,34 @@ export default function EditorPage() {
     requestAnimationFrame(() => editorRef.current?.goToLine(line));
   };
 
-  const packagesFor = (edit: Edit) => {
-    const packages =
-      edit.kind === "document"
-        ? null
-        : addPackages(latexCode, missingPackages(latexCode, edit.text));
-    return packages && (packages.from < edit.from || packages.from > edit.to)
-      ? [packages]
-      : [];
+  const handlePreview = (messageId: string, source: string, at: number) => {
+    setProposal({ messageId, source });
+    setMobilePane("page");
+    const pane = previewPaneRef.current;
+    const start = Math.max(0, latexCode.indexOf("\\begin{document}"));
+    const depth = (at - start) / (latexCode.length - start || 1);
+    // Roughly where the change is. PDFs don't say which source made what.
+    pane?.scrollTo({
+      top: depth * pane.scrollHeight - pane.clientHeight / 2,
+      behavior: "smooth",
+    });
   };
 
-  const handleEdit = (edit: Edit) =>
-    editorRef.current?.edit(edit, packagesFor(edit));
-
-  /** What would go wrong, if the document compiles now and wouldn't after. */
-  const checkEdit = async (edit: Edit) => {
-    if (!pdf || problem || offline) return null;
-    const edited = [edit, ...packagesFor(edit)]
-      .toSorted((a, b) => b.from - a.from)
-      .reduce(
-        (text, change) =>
-          text.slice(0, change.from) + change.text + text.slice(change.to),
-        latexCode,
-      );
-    const outcome = await Promise.race([
-      compileLatex(edited).catch(() => null),
-      new Promise<null>((resolve) => setTimeout(resolve, CHECK_MS, null)),
-    ]);
-    return outcome && "problem" in outcome ? outcome.problem : null;
+  const endPreview = () => {
+    setProposal(null);
+    setMobilePane("write");
   };
 
-  const askFor = (text: string) => {
-    setPrompt(text);
-    promptRef.current?.focus();
+  const handleKeep = () => {
+    if (!proposal) return;
+    editorRef.current?.edit(difference(latexCode, proposal.source));
+    endPreview();
   };
 
-  const userText = messages
-    .filter((message) => message.role === "user")
-    .map((message) => message.content)
-    .join("\n");
+  const handleType = (source: string) => {
+    setLatexCode(source);
+    setProposal(null);
+  };
 
   const missingPackage = problem?.addPackage
     ? addPackages(latexCode, [problem.addPackage])
@@ -921,28 +735,6 @@ export default function EditorPage() {
     document.body.style.cursor = "row-resize";
     document.body.style.userSelect = "none";
   };
-
-  const renderReply = ({ content, metadata }: ChatMessage) =>
-    parseReply(content).map((part, index) =>
-      part.type === "code" ? (
-        <SnippetBox
-          key={index}
-          code={part.code}
-          find={part.find ?? metadata?.replaces}
-          source={latexCode}
-          selection={selection}
-          userText={userText}
-          canCompile={!offline && Boolean(pdf || problem)}
-          onCheck={checkEdit}
-          onEdit={handleEdit}
-          onAsk={askFor}
-        />
-      ) : (
-        <p key={index} className="mb-1.5 whitespace-pre-wrap">
-          <FormattedText text={part.text} />
-        </p>
-      ),
-    );
 
   const selectedLines =
     selection.to > selection.from
@@ -1023,7 +815,12 @@ export default function EditorPage() {
               variant="pen"
               className="h-9 px-3"
               onClick={() => void handleDownload()}
-              disabled={loadingProject || exporting || isBlank(latexCode)}
+              disabled={
+                loadingProject ||
+                exporting ||
+                Boolean(proposal) ||
+                isBlank(latexCode)
+              }
             >
               {exporting ? <Loader2 className="animate-spin" /> : null}
               <span className="hidden sm:inline">Download PDF</span>
@@ -1098,7 +895,18 @@ export default function EditorPage() {
               ) : (
                 messages.map((msg) =>
                   msg.role === "assistant" ? (
-                    <div key={msg.id}>{renderReply(msg)}</div>
+                    <div key={msg.id}>
+                      <AssistantReply
+                        content={msg.content}
+                        selected={msg.metadata?.replaces}
+                        source={latexCode}
+                        cursor={selection.from}
+                        previewing={proposal?.messageId === msg.id}
+                        onPreview={(source, at) =>
+                          handlePreview(msg.id, source, at)
+                        }
+                      />
+                    </div>
                   ) : (
                     <div
                       key={msg.id}
@@ -1203,7 +1011,6 @@ export default function EditorPage() {
                   <Paperclip />
                 </Button>
                 <Textarea
-                  ref={promptRef}
                   id="ai-prompt"
                   aria-label="Ask the assistant"
                   placeholder="Ask for a table, a matrix, a proof layout"
@@ -1273,7 +1080,7 @@ export default function EditorPage() {
                 <CodeEditor
                   ref={editorRef}
                   value={latexCode}
-                  onChange={setLatexCode}
+                  onChange={handleType}
                   onSelect={setSelection}
                 />
               )}
@@ -1293,13 +1100,37 @@ export default function EditorPage() {
             mobilePane === "page" ? "flex" : "hidden"
           }`}
         >
+          {proposal ? (
+            <div
+              role="status"
+              className="flex items-center gap-2 border-b border-border bg-sheet px-4 py-2.5 text-sm"
+            >
+              <p className="flex-1 font-medium">
+                {checked !== proposal.source
+                  ? "Making the change…"
+                  : problem
+                    ? "LaTeX can’t show this change yet."
+                    : "This is how the change looks."}
+              </p>
+              <Button variant="outline" size="sm" onClick={endPreview}>
+                Discard
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleKeep}
+                disabled={checked !== proposal.source && !offline}
+              >
+                Keep
+              </Button>
+            </div>
+          ) : null}
           {problem ? (
             <ProblemBar
               problem={problem}
               stale={Boolean(pdf)}
-              onShow={handleShowLine}
+              onShow={proposal ? undefined : handleShowLine}
               onAddPackage={
-                missingPackage
+                missingPackage && !proposal
                   ? () => editorRef.current?.edit(missingPackage)
                   : undefined
               }
@@ -1342,7 +1173,7 @@ export default function EditorPage() {
                   }}
                 >
                   {loadingProject || problem || offline ? null : isBlank(
-                      latexCode,
+                      shownSource,
                     ) ? (
                     <p>This page is blank. Type some LaTeX to fill it.</p>
                   ) : (

@@ -1,0 +1,29 @@
+\documentclass{article}
+\usepackage[paperwidth=4.8in,paperheight=6.212in,hmargin=0.5in,top=0.5in,bottom=0.3in]{geometry}
+\usepackage{amsmath,amssymb}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\begin{document}
+\begin{center}
+  {\LARGE Discrete Maths\par}\vspace{6pt}
+  {\large Week 3\par}
+\end{center}
+\vspace{4pt}
+\textbf{Claim.} The square of an even number is even.
+
+\textbf{Proof.} Let $n = 2k$ for some integer $k$. Then
+\[n^2 = (2k)^2 = 4k^2 = 2(2k^2),\]
+which is twice an integer, so $n^2$ is even.
+
+\section*{Truth table}
+\begin{center}
+\begin{tabular}{c c | c}
+$p$ & $q$ & $p \land q$ \\ \hline
+T & T & T \\
+T & F & F \\
+F & T & F \\
+F & F & F
+\end{tabular}
+\end{center}
+\end{document}

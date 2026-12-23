@@ -215,7 +215,7 @@ export function ExampleRow({
       </motion.dt>
       <motion.dd
         data-motion
-        className="landing-example min-w-0 overflow-x-auto"
+        className="min-w-0 overflow-x-auto"
         variants={{
           hidden: { clipPath: "inset(0 100% 0 0)" },
           shown: {
