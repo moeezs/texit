@@ -5,20 +5,19 @@ import {
   useCallback,
   useRef,
   useEffect,
-  useLayoutEffect,
   type ClipboardEvent,
   type CSSProperties,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
   useMemo,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import LatexRenderer from "@/components/latex-renderer";
+import PdfView from "@/components/pdf-view";
 import CodeEditor, { type CodeEditorHandle } from "@/components/code-editor";
 import {
   ArrowUp,
@@ -36,17 +35,20 @@ import {
   withDelimiters,
   type Edit,
 } from "@/lib/assistant/reply";
+import { usePdf } from "@/lib/tex/use-pdf";
+import { isBlank } from "@/lib/tex/document";
+import type { TexProblem } from "@/lib/tex/errors";
+import { addPackages, missingPackages } from "@/lib/tex/packages";
 import { useAutosave, type SaveStatus } from "@/lib/use-autosave";
 import { WELCOME_MESSAGE } from "@/lib/editor-defaults";
 import { pdfToImages } from "@/lib/pdf-to-images";
+import { saveThumbnail } from "@/lib/thumbnails";
 import { resizeImage } from "@/lib/resize-image";
 import {
   ACCEPTED_FILES,
   MAX_ATTACHMENTS,
   resolveMimeType,
 } from "@/lib/uploads";
-
-type PreviewMode = "preview" | "pdf";
 
 interface ChatMessage {
   id: string;
@@ -218,133 +220,53 @@ function SaveIndicator({
   );
 }
 
-const PAGE_WIDTH = 816;
-const PAGE_HEIGHT = 1056;
-const PAGE_MARGIN = 96;
-const COLUMN_GAP = 96;
-const CONTENT_WIDTH = PAGE_WIDTH - 2 * PAGE_MARGIN;
-const CONTENT_HEIGHT = PAGE_HEIGHT - 2 * PAGE_MARGIN;
+/** US Letter, until the first PDF says otherwise. */
+const DEFAULT_PAGE_WIDTH = 816;
 
-// The browser flows the document into page-sized columns, one per page.
-const columnStyle: CSSProperties = {
-  width: CONTENT_WIDTH,
-  height: CONTENT_HEIGHT,
-  columnWidth: CONTENT_WIDTH,
-  columnGap: COLUMN_GAP,
-  columnFill: "auto",
-  fontFamily: "var(--font-tex)",
-  fontSize: "11pt",
-  lineHeight: "1.5",
-  color: "#1a1a1a",
-};
-
-function PaginatedPDF({
-  content,
-  zoom = 1,
+/** Says what's wrong with the document, over the last version that worked. */
+function ProblemBar({
+  problem,
+  stale,
+  onShow,
+  onAddPackage,
 }: {
-  content: string;
-  zoom?: number;
+  problem: TexProblem;
+  stale: boolean;
+  onShow: (line: number) => void;
+  onAddPackage?: () => void;
 }) {
-  const measureRef = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState(1);
-
-  // A layout effect, so the count is right before the browser prints.
-  useLayoutEffect(() => {
-    const measure = () => {
-      const width = measureRef.current?.scrollWidth ?? 0;
-      setPages(
-        Math.max(
-          1,
-          Math.round((width + COLUMN_GAP) / (CONTENT_WIDTH + COLUMN_GAP)),
-        ),
-      );
-    };
-    measure();
-    // Maths changes size once its fonts arrive.
-    document.fonts.addEventListener("loadingdone", measure);
-    return () => document.fonts.removeEventListener("loadingdone", measure);
-  }, [content]);
-
+  const { line, message } = problem;
   return (
-    <div className="pdf-preview-mode relative flex flex-col items-center gap-8">
-      <div
-        aria-hidden
-        className="pdf-measure absolute left-0 top-0 size-0 overflow-hidden opacity-0 pointer-events-none"
-      >
-        <div ref={measureRef} style={columnStyle}>
-          <LatexRenderer content={content} />
-        </div>
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-sheet px-4 py-2.5 text-sm"
+    >
+      <p className="min-w-52 flex-1">
+        {line ? (
+          <span className="font-medium text-destructive">Line {line}. </span>
+        ) : null}
+        {message}
+        {stale ? (
+          <span className="text-muted-foreground">
+            {" "}
+            Showing the last version that worked.
+          </span>
+        ) : null}
+      </p>
+      <div className="flex gap-2">
+        {line ? (
+          <Button variant="outline" size="sm" onClick={() => onShow(line)}>
+            Go to line
+          </Button>
+        ) : null}
+        {onAddPackage ? (
+          <Button size="sm" onClick={onAddPackage}>
+            Add package
+          </Button>
+        ) : null}
       </div>
-
-      {Array.from({ length: pages }, (_, i) => (
-        <div
-          key={i}
-          className="pdf-sheet relative shrink-0"
-          style={{ width: PAGE_WIDTH * zoom, height: PAGE_HEIGHT * zoom }}
-        >
-          <div
-            className="pdf-page absolute left-0 top-0 origin-top-left bg-white shadow-lifted"
-            style={{
-              width: PAGE_WIDTH,
-              height: PAGE_HEIGHT,
-              padding: PAGE_MARGIN,
-              transform: `scale(${zoom})`,
-            }}
-          >
-            <div className="relative h-full w-full overflow-hidden">
-              <div
-                className="absolute top-0"
-                style={{
-                  ...columnStyle,
-                  left: -i * (CONTENT_WIDTH + COLUMN_GAP),
-                }}
-              >
-                <LatexRenderer content={content} />
-              </div>
-            </div>
-          </div>
-        </div>
-      ))}
     </div>
   );
-}
-
-/**
- * While printing, puts the pages directly under <body>, where the editor's
- * scrolling panes can't cut them off. Covers the button and the browser's own
- * print command.
- */
-function PrintDocument({ content, title }: { content: string; title: string }) {
-  const [printing, setPrinting] = useState(false);
-
-  useEffect(() => {
-    let pageTitle = "";
-    const start = () => {
-      pageTitle = document.title;
-      // Browsers suggest the page title as the PDF's file name.
-      document.title = title || "Untitled document";
-      flushSync(() => setPrinting(true));
-    };
-    const stop = () => {
-      document.title = pageTitle;
-      setPrinting(false);
-    };
-    window.addEventListener("beforeprint", start);
-    window.addEventListener("afterprint", stop);
-    return () => {
-      window.removeEventListener("beforeprint", start);
-      window.removeEventListener("afterprint", stop);
-    };
-  }, [title]);
-
-  return printing
-    ? createPortal(
-        <div className="print-root">
-          <PaginatedPDF content={content} />
-        </div>,
-        document.body,
-      )
-    : null;
 }
 
 export default function EditorPage() {
@@ -356,11 +278,12 @@ export default function EditorPage() {
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showLeftPanel, setShowLeftPanel] = useState(true);
-  const [previewMode, setPreviewMode] = useState<PreviewMode>("preview");
   // Null until the user picks a zoom; until then the page fits the pane.
   const [chosenZoom, setChosenZoom] = useState<number | null>(null);
-  const [fitZoom, setFitZoom] = useState(1);
-  const pdfZoom = chosenZoom ?? fitZoom;
+  const [paneWidth, setPaneWidth] = useState(0);
+  const [pageWidth, setPageWidth] = useState(DEFAULT_PAGE_WIDTH);
+  const pdfZoom =
+    chosenZoom ?? (paneWidth ? Math.min(1, paneWidth / pageWidth) : 1);
   // Phones show the source or the page, never both.
   const [mobilePane, setMobilePane] = useState<"write" | "page">("write");
   const previewPaneRef = useRef<HTMLDivElement>(null);
@@ -384,6 +307,13 @@ export default function EditorPage() {
     },
   ]);
   const { saveStatus, saveNow, markSaved } = useAutosave(projectId, latexCode);
+  // The page pane is hidden on phones until it's asked for, and LaTeX is a
+  // large download.
+  const { pdf, problem, offline, busy, compile } = usePdf(
+    latexCode,
+    !loadingProject && paneWidth > 0,
+  );
+  const [exporting, setExporting] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<CodeEditorHandle>(null);
@@ -579,7 +509,13 @@ export default function EditorPage() {
           content: currentPrompt,
           threadId: activeThreadId || "new",
           attachmentIds: attachmentsMeta.map((a) => a.id),
-          document: { source: latexCode, ...selection },
+          document: {
+            source: latexCode,
+            ...selection,
+            ...(problem && {
+              problem: `${problem.line ? `Line ${problem.line}: ` : ""}${problem.message}`,
+            }),
+          },
         }),
       });
 
@@ -630,6 +566,7 @@ export default function EditorPage() {
     generating,
     latexCode,
     selection,
+    problem,
   ]);
 
   const addFiles = async (files: File[]) => {
@@ -770,11 +707,73 @@ export default function EditorPage() {
         pane.clientWidth -
         parseFloat(style.paddingLeft) -
         parseFloat(style.paddingRight);
-      if (room > 0) setFitZoom(Math.min(1, room / PAGE_WIDTH));
+      setPaneWidth(Math.max(0, room));
     });
     observer.observe(pane);
     return () => observer.disconnect();
   }, []);
+
+  const keepThumbnail = useCallback(
+    (page: HTMLCanvasElement) =>
+      void saveThumbnail(projectId, page).catch(() => {}),
+    [projectId],
+  );
+
+  const handleDownload = useCallback(async () => {
+    setExporting(true);
+    const data = await compile();
+    setExporting(false);
+    if (!data) {
+      // The page pane says what's wrong.
+      setMobilePane("page");
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([data], { type: "application/pdf" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${projectTitle.trim().replace(/[\\/:*?"<>|]+/g, "-") || "Untitled document"}.pdf`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, [compile, projectTitle]);
+
+  // The browser would print the editor, not the document.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "p" || !(event.metaKey || event.ctrlKey)) return;
+      if (event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      void handleDownload();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleDownload]);
+
+  const handleShowLine = (line: number) => {
+    setMobilePane("write");
+    setShowLeftPanel(true);
+    // Once the source is on screen.
+    requestAnimationFrame(() => editorRef.current?.goToLine(line));
+  };
+
+  /** Makes an edit, and loads any packages the new text needs. */
+  const handleEdit = (edit: Edit) => {
+    const packages =
+      edit.kind === "document"
+        ? null
+        : addPackages(latexCode, missingPackages(latexCode, edit.text));
+    editorRef.current?.edit(
+      edit,
+      packages && (packages.from < edit.from || packages.from > edit.to)
+        ? [packages]
+        : [],
+    );
+  };
+
+  const missingPackage = problem?.addPackage
+    ? addPackages(latexCode, [problem.addPackage])
+    : null;
 
   const changeZoom = (step: number) =>
     setChosenZoom(
@@ -834,7 +833,7 @@ export default function EditorPage() {
           find={part.find ?? metadata?.replaces}
           source={latexCode}
           selection={selection}
-          onEdit={(edit) => editorRef.current?.edit(edit)}
+          onEdit={handleEdit}
         />
       ) : (
         <p key={index} className="mb-1.5 whitespace-pre-wrap">
@@ -850,7 +849,6 @@ export default function EditorPage() {
 
   return (
     <div className="grain flex h-dvh flex-col bg-background">
-      <PrintDocument content={latexCode} title={projectTitle} />
       <header className="shrink-0 border-b border-border">
         <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
@@ -883,42 +881,31 @@ export default function EditorPage() {
 
           <div className="flex shrink-0 items-center gap-2">
             <div className="hidden items-center gap-2 md:flex">
-              {previewMode === "pdf" ? (
-                <div className="flex items-center text-sm">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Zoom out"
-                    onClick={() => changeZoom(-0.25)}
-                  >
-                    <Minus />
-                  </Button>
-                  <button
-                    onClick={() => setChosenZoom(null)}
-                    title="Fit to width"
-                    className="w-11 text-center tabular-nums"
-                  >
-                    {Math.round(pdfZoom * 100)}%
-                  </button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Zoom in"
-                    onClick={() => changeZoom(0.25)}
-                  >
-                    <Plus />
-                  </Button>
-                </div>
-              ) : null}
-              <Segments
-                label="View"
-                value={previewMode}
-                onChange={setPreviewMode}
-                options={[
-                  ["preview", "Preview"],
-                  ["pdf", "Pages"],
-                ]}
-              />
+              <div className="flex items-center text-sm">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Zoom out"
+                  onClick={() => changeZoom(-0.25)}
+                >
+                  <Minus />
+                </Button>
+                <button
+                  onClick={() => setChosenZoom(null)}
+                  title="Fit to width"
+                  className="w-11 text-center tabular-nums"
+                >
+                  {Math.round(pdfZoom * 100)}%
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Zoom in"
+                  onClick={() => changeZoom(0.25)}
+                >
+                  <Plus />
+                </Button>
+              </div>
               <Button
                 variant="ghost"
                 size="icon"
@@ -933,9 +920,10 @@ export default function EditorPage() {
             <Button
               variant="pen"
               className="h-9 px-3"
-              onClick={() => window.print()}
-              disabled={loadingProject}
+              onClick={() => void handleDownload()}
+              disabled={loadingProject || exporting || isBlank(latexCode)}
             >
+              {exporting ? <Loader2 className="animate-spin" /> : null}
               <span className="hidden sm:inline">Download PDF</span>
               <span className="sm:hidden">PDF</span>
             </Button>
@@ -945,15 +933,11 @@ export default function EditorPage() {
         <Segments
           label="View"
           className="mx-3 mb-2.5 md:hidden"
-          value={mobilePane === "write" ? "write" : previewMode}
-          onChange={(view) => {
-            setMobilePane(view === "write" ? "write" : "page");
-            if (view !== "write") setPreviewMode(view);
-          }}
+          value={mobilePane}
+          onChange={setMobilePane}
           options={[
             ["write", "Write"],
-            ["preview", "Preview"],
-            ["pdf", "Pages"],
+            ["page", "Preview"],
           ]}
         />
       </header>
@@ -1202,20 +1186,72 @@ export default function EditorPage() {
         ) : null}
 
         <div
-          ref={previewPaneRef}
-          className={`grain min-w-0 flex-1 overflow-auto bg-desk p-4 sm:p-8 md:block ${
-            mobilePane === "page" ? "block" : "hidden"
+          className={`min-w-0 flex-1 flex-col bg-desk md:flex ${
+            mobilePane === "page" ? "flex" : "hidden"
           }`}
         >
-          {previewMode === "pdf" ? (
+          {problem ? (
+            <ProblemBar
+              problem={problem}
+              stale={Boolean(pdf)}
+              onShow={handleShowLine}
+              onAddPackage={
+                missingPackage
+                  ? () => editorRef.current?.edit(missingPackage)
+                  : undefined
+              }
+            />
+          ) : null}
+          {offline ? (
+            <div
+              role="alert"
+              className="flex items-center gap-4 border-b border-border bg-sheet px-4 py-2.5 text-sm"
+            >
+              <p className="flex-1">
+                Couldn’t load LaTeX. Check your connection. Your writing is
+                still being saved.
+              </p>
+              <Button size="sm" onClick={() => void compile()}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
+          <div
+            ref={previewPaneRef}
+            aria-label="Page"
+            aria-busy={busy}
+            className="grain min-h-0 flex-1 overflow-auto p-4 sm:p-8"
+          >
             <div className="w-max min-w-full">
-              <PaginatedPDF content={latexCode} zoom={pdfZoom} />
+              {pdf ? (
+                <PdfView
+                  data={pdf}
+                  zoom={pdfZoom}
+                  onPageWidth={setPageWidth}
+                  onFirstPage={keepThumbnail}
+                />
+              ) : (
+                <div
+                  className="mx-auto bg-white p-[8%] text-muted-foreground shadow-lifted"
+                  style={{
+                    width: DEFAULT_PAGE_WIDTH * pdfZoom,
+                    aspectRatio: "8.5 / 11",
+                  }}
+                >
+                  {loadingProject || problem || offline ? null : isBlank(
+                      latexCode,
+                    ) ? (
+                    <p>This page is blank. Type some LaTeX to fill it.</p>
+                  ) : (
+                    <p className="flex items-start gap-2">
+                      <Loader2 className="mt-1 size-4 shrink-0 animate-spin" />
+                      Setting up LaTeX. The first time can take a little while.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="mx-auto min-h-full max-w-3xl bg-sheet px-6 py-10 shadow-lifted sm:px-14 sm:py-16">
-              {loadingProject ? null : <LatexRenderer content={latexCode} />}
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </div>

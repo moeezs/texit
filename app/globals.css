@@ -493,13 +493,40 @@
   border-color: var(--input);
 }
 
-.pdf-preview-mode .latex-preview {
-  font-size: 11pt;
-  line-height: 1.5;
+/* Invisible text over a PDF page, so that it can be selected. The variables
+   are the ones PDF.js sets. */
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
 }
 
-.pdf-preview-mode .latex-newpage {
-  break-after: column;
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdf-text > :not(.markedContent),
+.pdf-text .markedContent span:not(.markedContent) {
+  font-size: calc(var(--total-scale-factor) * var(--font-height, 0));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1));
+}
+
+.pdf-text .markedContent {
+  display: contents;
+}
+
+.pdf-text ::selection {
+  color: transparent;
+  background: color-mix(in oklab, var(--pen) 25%, transparent);
 }
 
 /* The landing page's example answers */
@@ -510,58 +537,4 @@
 
 .landing-example .latex-tabular td {
   padding: 0.25rem 1.5rem;
-}
-
-/* Hidden but still laid out, because its pages are counted before printing. */
-.print-root {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-}
-
-@media print {
-  @page {
-    size: letter;
-    margin: 0;
-  }
-
-  html,
-  body {
-    display: block;
-    height: auto;
-    min-height: 0;
-    background: white !important;
-  }
-
-  /* Only while a document is being printed. */
-  body:has(> .print-root) > :not(.print-root) {
-    display: none !important;
-  }
-
-  .print-root {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    visibility: visible;
-  }
-
-  .print-root .pdf-preview-mode {
-    display: block;
-  }
-
-  .print-root .pdf-sheet {
-    overflow: hidden;
-    break-inside: avoid;
-  }
-
-  .print-root .pdf-sheet:not(:last-child) {
-    break-after: page;
-  }
-
-  .print-root .pdf-page {
-    box-shadow: none;
-  }
 }

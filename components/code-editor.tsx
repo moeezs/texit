@@ -79,9 +79,17 @@ function latexCompletions(context: CompletionContext) {
   };
 }
 
+interface Change {
+  from: number;
+  to: number;
+  text: string;
+}
+
 export interface CodeEditorHandle {
-  /** Makes one change, which one undo takes back. */
-  edit: (change: { from: number; to: number; text: string }) => void;
+  /** Makes a change, with any others it needs, which one undo takes back. */
+  edit: (change: Change, others?: Change[]) => void;
+  /** Puts the cursor on a line, counted from 1. */
+  goToLine: (line: number) => void;
 }
 
 interface CodeEditorProps {
@@ -205,16 +213,37 @@ export default function CodeEditor({
   useImperativeHandle(
     ref,
     () => ({
-      edit({ from, to, text }) {
+      edit(change, others = []) {
         const view = viewRef.current;
         if (!view) return;
+        const changes = view.state.changes(
+          [change, ...others].map(({ from, to, text }) => ({
+            from,
+            to,
+            insert: text,
+          })),
+        );
+        const end = changes.mapPos(change.to, 1);
         view.dispatch({
-          changes: { from, to, insert: text },
-          selection: { anchor: from + text.length },
+          changes,
+          selection: { anchor: end },
           annotations: isolateHistory.of("full"),
-          effects: EditorView.scrollIntoView(from, { y: "center" }),
+          effects: EditorView.scrollIntoView(end - change.text.length, {
+            y: "center",
+          }),
         });
         // On a phone, focusing would bring up the keyboard.
+        if (window.matchMedia("(pointer: fine)").matches) view.focus();
+      },
+      goToLine(number) {
+        const view = viewRef.current;
+        if (!view) return;
+        const { doc } = view.state;
+        const line = doc.line(Math.min(doc.lines, Math.max(1, number)));
+        view.dispatch({
+          selection: { anchor: line.to },
+          effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+        });
         if (window.matchMedia("(pointer: fine)").matches) view.focus();
       },
     }),

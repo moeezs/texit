@@ -51,9 +51,10 @@ $y = x + 1$
 \`\`\`
 - If you are adding something new, give only the \`\`\`latex block, without repeating what is already there.
 
-What TeXit can show:
-- It draws pages itself, without a TeX install: text, amsmath, lists, tables, theorems, proofs, sections, footnotes, \\ref, \\newcommand and thebibliography all work.
-- It can't show TikZ or pgfplots drawings, image files, .bib files, or packages such as siunitx, physics, algorithmicx and chemfig. Use plain LaTeX instead where you can. If the user asks for one of these by name, give it, and say that TeXit can't show it but other LaTeX editors can.`;
+How TeXit makes the page:
+- It compiles the document with real pdfLaTeX (TeX Live 2026), so the usual packages work, TikZ included. Your LaTeX must compile without errors.
+- When your code uses a well-known package that the document doesn't load, TeXit adds the \\usepackage line itself. For a less common package, tell the user which line to add to the preamble.
+- Documents are a single file. \\includegraphics and .bib files don't work, because there are no other files. Draw with TikZ, or use thebibliography, instead.`;
 
 export interface ChatTurn {
   role: "user" | "assistant";

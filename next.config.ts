@@ -2,7 +2,9 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  turbopack: {
+    resolveAlias: { "blake3-wasm/browser.js": "./lib/tex/no-blake3.ts" },
+  },
 };
 
 export default nextConfig;

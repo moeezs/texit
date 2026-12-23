@@ -34,12 +34,39 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { clearThumbnails, loadThumbnails } from "@/lib/thumbnails";
 
 interface ProjectCard {
   id: string;
   title: string;
   snippet: string;
   updatedAt: string;
+}
+
+/** The first page, or a rough idea of it until it's been opened here. */
+function Thumbnail({ project, src }: { project: ProjectCard; src?: string }) {
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className="size-full bg-white object-cover object-top p-0!"
+      />
+    );
+  }
+  // A long preamble fills the whole snippet, and there's nothing to show.
+  const onlyPreamble =
+    project.snippet.includes("\\documentclass") &&
+    !project.snippet.includes("\\begin{document}");
+  return (
+    <div inert>
+      {onlyPreamble ? (
+        <p className="font-tex text-center text-[6cqw]">{project.title}</p>
+      ) : (
+        <LatexRenderer content={project.snippet} />
+      )}
+    </div>
+  );
 }
 
 function formatRelativeDate(value: string) {
@@ -68,6 +95,7 @@ function formatRelativeDate(value: string) {
 export default function DashboardPage() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -108,7 +136,13 @@ export default function DashboardPage() {
       }
 
       if (!cancelled) {
-        setProjects(payload?.projects ?? []);
+        const loaded = payload?.projects ?? [];
+        const pictures = await loadThumbnails(loaded.map((p) => p.id)).catch(
+          () => ({}),
+        );
+        if (cancelled) return;
+        setThumbnails(pictures);
+        setProjects(loaded);
         setLoadingProjects(false);
       }
     }
@@ -168,6 +202,7 @@ export default function DashboardPage() {
       return;
     }
 
+    await clearThumbnails();
     router.push("/login");
   };
 
@@ -325,9 +360,10 @@ export default function DashboardPage() {
                       aria-label={`Open ${project.title}`}
                       className="page-thumbnail block aspect-[17/20] overflow-hidden border border-border bg-sheet shadow-sheet transition-transform duration-300 ease-out outline-none hover:-translate-y-1.5 hover:-rotate-1 focus-visible:ring-3 focus-visible:ring-ring motion-reduce:transform-none"
                     >
-                      <div inert>
-                        <LatexRenderer content={project.snippet} />
-                      </div>
+                      <Thumbnail
+                        project={project}
+                        src={thumbnails[project.id]}
+                      />
                     </Link>
                     <div className="mt-3 flex items-start gap-1">
                       <div className="min-w-0 flex-1">

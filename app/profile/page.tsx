@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { clearThumbnails } from "@/lib/thumbnails";
 import { MONTHLY_AI_LIMIT } from "@/lib/limits";
 
 interface UserProfile {
@@ -116,6 +117,7 @@ export default function ProfilePage() {
       return;
     }
 
+    await clearThumbnails();
     router.push("/login");
   };
 

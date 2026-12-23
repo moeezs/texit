@@ -155,25 +155,24 @@ export default function LandingPage() {
                 Not for your thesis, yet.
               </h2>
               <p className="mt-7 max-w-xl text-lg leading-relaxed text-pretty text-background/80">
-                TeXit draws the page itself instead of running a full TeX
-                install. That makes it quick, and it also means some things
-                aren’t supported. Your source stays plain LaTeX, so you can copy
-                it into any other editor.
+                TeXit runs real pdfLaTeX in your browser, so your pages come out
+                the way LaTeX means them to. The first page you open takes a
+                little longer, while your browser downloads it.
               </p>
             </div>
             <div className="space-y-7 text-lg leading-relaxed lg:pt-4">
               <div>
                 <h3 className="font-tex text-2xl">Works well</h3>
                 <p className="mt-1 text-background/80">
-                  Equations, proofs, matrices, tables, nested lists, numbered
-                  sections, cross-references and your own commands.
+                  Problem sets, proofs, notes, résumés, TikZ drawings, your own
+                  commands and the usual packages.
                 </p>
               </div>
               <div>
                 <h3 className="font-tex text-2xl">Doesn’t work yet</h3>
                 <p className="mt-1 text-background/80">
-                  TikZ drawings, images, bibliography files and most extra
-                  packages.
+                  Image files, bibliography files and documents split over
+                  several files.
                 </p>
               </div>
             </div>
