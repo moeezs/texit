@@ -1,215 +1,207 @@
 import Link from "next/link";
-import { Logo } from "@/components/logo";
-import { LandingHeader } from "@/components/landing-header";
-import { RedirectIfSignedIn } from "@/components/redirect-if-signed-in";
-import { Button } from "@/components/ui/button";
+import { AppHeader } from "@/components/app-header";
+import { LandingDemo } from "@/components/landing-demo";
 import {
-  Sparkles,
-  Eye,
-  Zap,
-  ArrowRight,
-  Code2,
-  FileText,
-} from "lucide-react";
+  ExampleRow,
+  Headline,
+  LandingMotion,
+  Marked,
+} from "@/components/landing-motion";
+import { FannedSheets, HeroSheet } from "@/components/landing-sheets";
+import { Logo } from "@/components/logo";
+import LatexRenderer from "@/components/latex-renderer";
+import { RedirectIfSignedIn } from "@/components/redirect-if-signed-in";
+import { TornEdge } from "@/components/torn-edge";
+import { Button } from "@/components/ui/button";
+import { MONTHLY_AI_LIMIT } from "@/lib/limits";
 
-const features = [
+const examples = [
   {
-    icon: Sparkles,
-    title: "AI-Powered Generation",
-    description:
-      "Describe what you need in plain English and get perfectly formatted LaTeX instantly.",
+    ask: "truth table for p implies q",
+    latex: `\\begin{tabular}{c c | c}
+$p$ & $q$ & $p \\rightarrow q$ \\\\ \\hline
+T & T & T \\\\
+T & F & F \\\\
+F & T & T \\\\
+F & F & T
+\\end{tabular}`,
   },
   {
-    icon: Eye,
-    title: "Live Preview",
-    description:
-      "See your LaTeX rendered in real-time as you type. No more compile-wait-check cycles.",
+    ask: "matrix that rotates by theta around the z axis",
+    latex: `$$R_z(\\theta) = \\begin{bmatrix} \\cos\\theta & -\\sin\\theta & 0 \\\\ \\sin\\theta & \\cos\\theta & 0 \\\\ 0 & 0 & 1 \\end{bmatrix}$$`,
   },
   {
-    icon: Zap,
-    title: "Lightning Fast",
-    description:
-      "From idea to publication-ready LaTeX in seconds, not hours. Focus on content, not syntax.",
-  },
-  {
-    icon: Code2,
-    title: "Full Document Support",
-    description:
-      "Supports sections, math environments, itemize, enumerations, and complex academic documents.",
-  },
-  {
-    icon: FileText,
-    title: "Project Management",
-    description:
-      "Organize all your LaTeX projects in one place. Easy access, easy editing.",
+    ask: "the epsilon delta definition of a limit",
+    latex: `$$\\begin{gathered} \\forall \\varepsilon > 0 \\;\\; \\exists \\delta > 0 : \\\\ 0 < |x - a| < \\delta \\implies |f(x) - L| < \\varepsilon \\end{gathered}$$`,
   },
 ];
 
+function StartButton() {
+  return (
+    <Button variant="pen" className="h-12 px-6 text-base" asChild>
+      <Link href="/signup">Start a document</Link>
+    </Button>
+  );
+}
+
+function FoldedCorner() {
+  return (
+    <div
+      aria-hidden
+      className="absolute inset-y-0 right-0 -z-10 hidden w-[44vw] md:block"
+    >
+      <div className="absolute inset-0 bg-desk [clip-path:polygon(100%_0,100%_100%,0_100%)]">
+        <div className="graph-lines absolute inset-0 opacity-45" />
+        <div className="absolute inset-y-0 right-0 w-4 bg-[repeating-linear-gradient(var(--ring)_0_1px,transparent_1px_14px)] opacity-60" />
+        <div className="absolute inset-y-0 right-0 w-8 bg-[repeating-linear-gradient(var(--ring)_0_1px,transparent_1px_70px)] opacity-60" />
+      </div>
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="absolute inset-0 h-full w-full text-input"
+      >
+        <path
+          d="M100 0 L0 100"
+          stroke="currentColor"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
+  );
+}
+
 export default function LandingPage() {
   return (
-    <div className="flex flex-col min-h-screen">
+    <LandingMotion>
+      {/* Without JavaScript nothing animates in, so show it all. */}
+      <noscript>
+        <style>{`[data-motion] { opacity: 1 !important; transform: none !important; clip-path: none !important; }`}</style>
+      </noscript>
       <RedirectIfSignedIn />
+      <AppHeader home="/">
+        <Button variant="ghost" className="h-10 px-3" asChild>
+          <Link href="/login">Sign in</Link>
+        </Button>
+      </AppHeader>
 
-      {/* Navbar */}
-      <LandingHeader />
-
-      {/* Hero */}
-      <main className="flex-1">
-        <section className="relative flex flex-col items-center justify-center text-center px-6 pt-36 pb-20 overflow-hidden">
-          {/* Background gradient effects */}
-          <div className="absolute inset-0 -z-10">
-            <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[600px] bg-gradient-to-r from-purple-500/10 via-blue-500/10 to-cyan-500/10 rounded-full blur-3xl" />
-            <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-border to-transparent" />
+      <main className="flex-1 overflow-x-clip">
+        <section className="relative isolate">
+          <FoldedCorner />
+          <div className="mx-auto grid max-w-6xl items-center gap-x-16 px-5 pt-14 pb-16 sm:px-8 sm:pt-20 sm:pb-24 md:grid-cols-[7fr_5fr]">
+            <div>
+              <Headline />
+              <p className="mt-8 max-w-lg text-lg leading-relaxed text-pretty sm:text-xl sm:leading-relaxed">
+                TeXit is a LaTeX editor for problem sets, proofs and notes. It
+                runs in your browser, with nothing to install and no compile
+                button.
+              </p>
+              <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-3">
+                <StartButton />
+                <span className="text-sm text-muted-foreground">
+                  Free with a Google account
+                </span>
+              </div>
+            </div>
+            <div className="hidden md:block">
+              <HeroSheet />
+            </div>
           </div>
-
-          <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-muted/50 px-4 py-1.5 text-sm text-muted-foreground mb-8">
-            <Sparkles className="size-3.5" />
-            AI-Powered LaTeX Editor
+          <div className="mx-auto max-w-6xl px-5 pb-24 sm:px-8 sm:pb-36">
+            <LandingDemo />
           </div>
+        </section>
 
-          <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight max-w-4xl leading-[1.1]">
-            Write complex LaTeX at the{" "}
-            <span className="bg-gradient-to-r from-white via-white/90 to-white/60 bg-clip-text text-transparent">
-              speed of thought
-            </span>
-          </h1>
-
-          <p className="mt-6 text-lg sm:text-xl text-muted-foreground max-w-2xl leading-relaxed">
-            Describe what you need in plain English. Get perfectly formatted
-            LaTeX instantly. Edit, preview, and export — all in one beautiful
-            workspace.
+        <section className="mx-auto max-w-6xl px-5 pb-28 sm:px-8 sm:pb-44">
+          <h2 className="font-tex max-w-3xl text-4xl leading-tight text-balance sm:text-6xl sm:leading-[1.15]">
+            Forgot the syntax? Ask for it{" "}
+            <Marked mark="circle">in words.</Marked>
+          </h2>
+          <p className="mt-7 max-w-xl text-lg leading-relaxed text-pretty">
+            The assistant writes the LaTeX and shows it typeset, so you can
+            check it before you use it. You can also send it a photo of your
+            handwritten work. You get {MONTHLY_AI_LIMIT} requests a month.
           </p>
+          <dl className="mt-14">
+            {examples.map(({ ask, latex }) => (
+              <ExampleRow key={ask} ask={ask}>
+                <LatexRenderer content={latex} />
+              </ExampleRow>
+            ))}
+          </dl>
+        </section>
 
-          <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Button size="lg" className="h-12 px-8 text-base" asChild>
-              <Link href="/signup">
-                Get Started Free <ArrowRight className="ml-2" />
-              </Link>
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="h-12 px-8 text-base"
-              asChild
-            >
-              <Link href="/login">Sign In</Link>
-            </Button>
+        <section className="grain relative bg-desk">
+          <TornEdge seed={1} className="text-desk" />
+          <div className="mx-auto max-w-6xl px-5 pt-14 pb-32 sm:px-8 sm:pt-20 sm:pb-52">
+            <h2 className="font-tex mx-auto max-w-3xl text-center text-4xl leading-tight text-balance sm:text-6xl sm:leading-[1.15]">
+              Hand in something that{" "}
+              <Marked mark="underline">looks typeset.</Marked>
+            </h2>
+            <p className="mx-auto mt-7 mb-16 max-w-xl text-center text-lg leading-relaxed text-pretty sm:mb-20">
+              Download your work as a PDF in Computer Modern, the typeface LaTeX
+              is known for. The pages in the editor are the pages you get.
+            </p>
+            <FannedSheets />
           </div>
+        </section>
 
-          {/* Mock editor preview */}
-          <div className="mt-20 w-full max-w-4xl rounded-xl border border-border/50 bg-card/50 backdrop-blur-sm overflow-hidden shadow-2xl shadow-black/20">
-            <div className="flex items-center gap-2 px-4 py-3 border-b border-border/50">
-              <div className="size-3 rounded-full bg-red-500/60" />
-              <div className="size-3 rounded-full bg-yellow-500/60" />
-              <div className="size-3 rounded-full bg-green-500/60" />
-              <span className="ml-3 text-xs text-muted-foreground font-mono">
-                editor — assignment.tex
-              </span>
+        <section className="relative bg-foreground text-background">
+          <TornEdge seed={4} className="text-foreground" />
+          <div className="mx-auto grid max-w-6xl gap-12 px-5 pt-14 pb-28 sm:px-8 sm:pt-20 sm:pb-40 lg:grid-cols-[3fr_2fr] lg:gap-20">
+            <div>
+              <h2 className="font-tex text-4xl leading-tight text-balance sm:text-5xl xl:text-[3.4rem] sm:leading-[1.15]">
+                Good for homework. <br className="hidden sm:block" />
+                Not for your thesis, yet.
+              </h2>
+              <p className="mt-7 max-w-xl text-lg leading-relaxed text-pretty text-background/80">
+                TeXit runs real pdfLaTeX in your browser, so your pages come out
+                the way LaTeX means them to. The first page you open takes a
+                little longer, while your browser downloads it.
+              </p>
             </div>
-            <div className="grid grid-cols-2 divide-x divide-border/50">
-              <div className="p-6 text-left">
-                <pre className="text-xs sm:text-sm text-muted-foreground font-mono leading-relaxed whitespace-pre-wrap">
-                  {`\\section*{Question 1}
-The language $A$ is \\textbf{not regular}.
-We prove this using the 
-\\textbf{Pumping Lemma}.
-
-\\begin{align*}
-  |xuv^iwz| &= |uw| + i|v| \\\\
-  &= 2pq(1 + m)
-\\end{align*}`}
-                </pre>
+            <div className="space-y-7 text-lg leading-relaxed lg:pt-4">
+              <div>
+                <h3 className="font-tex text-2xl">Works well</h3>
+                <p className="mt-1 text-background/80">
+                  Problem sets, proofs, notes, résumés, TikZ drawings, your own
+                  commands and the usual packages.
+                </p>
               </div>
-              <div className="p-6 flex items-start justify-center bg-background/50">
-                <div className="text-sm text-muted-foreground space-y-2">
-                  <p className="text-base font-bold text-foreground">
-                    Question 1
-                  </p>
-                  <p>
-                    The language <em>A</em> is <strong>not regular</strong>. We
-                    prove this using the <strong>Pumping Lemma</strong>.
-                  </p>
-                  <p className="text-center font-mono text-xs opacity-70 pt-2">
-                    |xuv<sup>i</sup>wz| = |uw| + i|v| = 2pq(1 + m)
-                  </p>
-                </div>
+              <div>
+                <h3 className="font-tex text-2xl">Doesn’t work yet</h3>
+                <p className="mt-1 text-background/80">
+                  Image files, bibliography files and documents split over
+                  several files.
+                </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Features */}
-        <section className="py-20 px-6">
-          <div className="mx-auto max-w-6xl">
-            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-4">
-              Everything you need to write LaTeX
+        <section className="grain relative bg-background">
+          <TornEdge seed={7} className="text-background" />
+          <div className="mx-auto flex max-w-6xl flex-col items-start gap-8 px-5 pt-14 pb-24 sm:px-8 sm:pt-20 sm:pb-32 md:flex-row md:items-center md:justify-between">
+            <h2 className="font-tex text-5xl leading-tight text-balance sm:text-7xl">
+              Got something <Marked mark="circle">due?</Marked>
             </h2>
-            <p className="text-center text-muted-foreground mb-12 max-w-lg mx-auto">
-              A modern editing experience purpose-built for LaTeX, powered by
-              AI.
-            </p>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map((feature) => (
-                <div
-                  key={feature.title}
-                  className="group rounded-xl border border-border/50 bg-card/50 p-6 transition-all hover:border-border hover:bg-card/80"
-                >
-                  <div className="mb-4 inline-flex items-center justify-center size-10 rounded-lg bg-muted">
-                    <feature.icon className="size-5 text-foreground" />
-                  </div>
-                  <h3 className="text-base font-semibold mb-2">
-                    {feature.title}
-                  </h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    {feature.description}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* CTA */}
-        <section className="py-20 px-6 border-t border-border/50">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-2xl sm:text-3xl font-bold mb-4">
-              Ready to transform your LaTeX workflow?
-            </h2>
-            <p className="text-muted-foreground mb-8">
-              Join thousands of students and researchers who write LaTeX faster
-              with TeXit.
-            </p>
-            <Button size="lg" className="h-12 px-8 text-base" asChild>
-              <Link href="/signup">
-                Start Writing <ArrowRight className="ml-2" />
-              </Link>
-            </Button>
+            <StartButton />
           </div>
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-border/50 py-8 px-6">
-        <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <Logo className="size-7 text-foreground" />
-            <span className="text-sm text-muted-foreground">
-              © 2026 TeXit. All rights reserved.
-            </span>
-          </div>
-          <div className="flex items-center gap-6 text-sm text-muted-foreground">
-            <span className="hover:text-foreground cursor-pointer transition-colors">
-              Privacy
-            </span>
-            <span className="hover:text-foreground cursor-pointer transition-colors">
-              Terms
-            </span>
-            <span className="hover:text-foreground cursor-pointer transition-colors">
-              Contact
-            </span>
-          </div>
+      <footer className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-6 text-sm text-muted-foreground sm:px-8">
+          <span className="flex items-center gap-2.5">
+            <Logo className="size-6" /> © 2026 TeXit
+          </span>
+          <a
+            href="https://github.com/moeezs/texit"
+            className="py-2 underline underline-offset-4 hover:text-foreground"
+          >
+            Source on GitHub
+          </a>
         </div>
       </footer>
-    </div>
+    </LandingMotion>
   );
 }

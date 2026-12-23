@@ -1,13 +1,10 @@
+import { loadPdfjs } from "@/lib/pdfjs";
+
 const MAX_SIDE = 1600;
 
 /** Turns the first pages of a PDF into images, because the AI can't read PDFs. */
 export async function pdfToImages(file: File, maxPages: number) {
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    "pdfjs-dist/build/pdf.worker.min.mjs",
-    import.meta.url
-  ).toString();
-
+  const pdfjs = await loadPdfjs();
   const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
   try {
     const pdf = await task.promise;

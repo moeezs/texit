@@ -19,11 +19,11 @@
 ## ✨ Features
 
 - **📝 Real-time LaTeX Editing:** Top-tier editor experience powered by CodeMirror.
-- **👁️ Live Rendering:** Instant preview of your LaTeX documents powered by KaTeX.
+- **👁️ Live Rendering:** Your document compiled by real pdfLaTeX (TeX Live 2026), running in the browser with [Siglum](https://github.com/SiglumProject/siglum).
 - **🤖 AI-Powered Writing:** Fast open models on Groq help draft, format, and debug LaTeX code.
 - **🔒 Secure Authentication:** Google sign-in, powered by Better Auth.
 - **📂 Cloud Storage:** Save, manage, and share your `tex` projects in Cloudflare D1 and R2.
-- **📄 PDF Export:** Easily export your rendered documents to PDF from your browser.
+- **📄 PDF Export:** Download exactly the pages you see.
 - **🎨 Modern UI/UX:** Built with Tailwind CSS, Radix UI, and customized Shadcn components for a beautiful, responsive interface.
 
 ## 🚀 Tech Stack
@@ -31,7 +31,7 @@
 - **Frontend:** Next.js (App Router), React 19, Tailwind CSS, Radix UI
 - **Backend:** Next.js Route Handlers on Cloudflare Workers (via OpenNext), D1 with Drizzle, R2, Better Auth
 - **AI Integrations:** Groq API (GPT-OSS for text, Qwen for images)
-- **Editor & Rendering:** CodeMirror 6, KaTeX
+- **Editor & Rendering:** CodeMirror 6, Siglum (pdfLaTeX in WebAssembly), PDF.js, and KaTeX for thumbnails and chat snippets
 
 ## 🛠️ Getting Started
 

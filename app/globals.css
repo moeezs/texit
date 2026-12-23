@@ -12,26 +12,20 @@
   }
 }
 
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
+  --font-heading: var(--font-tex);
+  /* Computer Modern, LaTeX's own typeface. It ships with KaTeX. */
+  --font-tex: KaTeX_Main, "Times New Roman", serif;
+  --color-pen: var(--pen);
+  --color-desk: var(--desk);
+  --color-sheet: var(--sheet);
+  --font-hand: var(--font-reenie);
+  --shadow-sheet: 0 1px 1px oklch(0.3 0.03 80 / 14%), 0 10px 22px -10px oklch(0.3 0.03 80 / 32%);
+  --shadow-lifted: 0 2px 3px oklch(0.3 0.03 80 / 12%), 0 34px 50px -22px oklch(0.3 0.03 80 / 48%);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -58,72 +52,40 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(0.962 0.009 98);
+  --foreground: oklch(0.21 0.008 80);
+  --desk: oklch(0.918 0.013 96);
+  --sheet: oklch(0.993 0.003 98);
+  --pen: oklch(0.52 0.19 27);
+  --card: var(--sheet);
+  --card-foreground: var(--foreground);
+  --popover: var(--sheet);
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
+  --primary-foreground: var(--sheet);
+  --secondary: var(--desk);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.935 0.011 97);
+  --muted-foreground: oklch(0.45 0.012 85);
+  --accent: var(--muted);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--pen);
+  --border: oklch(0.84 0.014 95);
+  --input: oklch(0.76 0.015 95);
+  --ring: oklch(0.55 0.012 85);
+  --radius: 0.5rem;
+  color-scheme: light;
 }
 
-.dark {
-  --background: oklch(0.16 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.215 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.215 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.275 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.275 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.275 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.215 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.275 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+@utility grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .2 0 0 0 0 .1 0 0 0 .5 -.17'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+}
+
+@utility graph-lines {
+  background-image:
+    linear-gradient(var(--input) 1px, transparent 1px),
+    linear-gradient(90deg, var(--input) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
 @layer base {
@@ -140,312 +102,425 @@
   }
 }
 
-/* ===== LaTeX Preview Styles ===== */
-
 .latex-preview {
-  line-height: 1.7;
-  font-size: 0.95rem;
+  font-family: var(--font-tex);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+/* KaTeX enlarges maths to suit Times. Here the text is Computer Modern too. */
+.latex-preview .katex {
+  font-size: 1em;
 }
 
 .latex-preview p {
-  margin-bottom: 0.75rem;
-}
-
-.latex-preview h2.latex-section {
-  font-size: 1.5rem;
-  font-weight: 700;
-  margin-top: 2rem;
-  margin-bottom: 0.75rem;
-  padding-bottom: 0.375rem;
-  border-bottom: 1px solid oklch(1 0 0 / 8%);
-}
-
-.latex-preview h3.latex-subsection {
-  font-size: 1.2rem;
-  font-weight: 600;
-  margin-top: 1.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.latex-preview h4.latex-subsubsection {
-  font-size: 1.05rem;
-  font-weight: 600;
-  margin-top: 1.25rem;
-  margin-bottom: 0.4rem;
-}
-
-.latex-title-block {
-  text-align: center;
-  margin-bottom: 2rem;
-  padding-bottom: 1.5rem;
-  border-bottom: 1px solid oklch(1 0 0 / 8%);
-}
-
-.latex-doc-title {
-  font-size: 1.75rem;
-  font-weight: 700;
-  margin-bottom: 0.5rem;
-}
-
-.latex-doc-author {
-  font-size: 1rem;
-  color: oklch(0.708 0 0);
-  margin-bottom: 0.25rem;
-}
-
-.latex-doc-date {
-  font-size: 0.875rem;
-  color: oklch(0.556 0 0);
-}
-
-.latex-preview ul.latex-itemize {
-  list-style-type: disc;
-  padding-left: 1.5rem;
-  margin: 0.75rem 0;
-}
-
-.latex-preview ul.latex-itemize>li {
-  margin-bottom: 0.5rem;
-}
-
-.latex-preview ul.latex-itemize ul.latex-itemize {
-  list-style-type: circle;
-  margin-top: 0.5rem;
-}
-
-.latex-preview ol.latex-enumerate {
-  list-style-type: decimal;
-  padding-left: 1.5rem;
-  margin: 0.75rem 0;
-}
-
-.latex-preview ol.latex-enumerate>li {
-  margin-bottom: 0.5rem;
-}
-
-.latex-math-block {
-  margin: 1rem 0;
-  overflow-x: auto;
-  padding: 0.5rem 0;
-}
-
-.latex-math-block .katex-display {
-  margin: 0;
-}
-
-.latex-math-error {
-  background: oklch(0.704 0.191 22.216 / 10%);
-  color: oklch(0.704 0.191 22.216);
-  padding: 0.75rem;
-  border-radius: 0.5rem;
-  font-size: 0.8rem;
-  margin: 0.5rem 0;
-}
-
-.latex-math-error-inline {
-  color: oklch(0.704 0.191 22.216);
-  font-size: 0.85em;
-}
-
-.latex-center {
-  text-align: center;
-  margin: 1rem 0;
-}
-
-.latex-tikz-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  border: 1px dashed oklch(1 0 0 / 15%);
-  border-radius: 0.75rem;
-  margin: 1rem 0;
-  color: oklch(0.556 0 0);
-  text-align: center;
-}
-
-.latex-tikz-icon {
-  font-size: 2rem;
-  margin-bottom: 0.5rem;
-}
-
-.latex-tikz-note {
-  font-size: 0.75rem;
-  color: oklch(0.439 0 0);
-  margin-top: 0.25rem;
-}
-
-.latex-tabular {
-  margin: 1rem 0;
-  border-collapse: collapse;
-  width: 100%;
-}
-
-.latex-tabular td {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid oklch(1 0 0 / 10%);
-  font-size: 0.875rem;
-}
-
-.latex-preview code {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.85em;
-  background: oklch(1 0 0 / 5%);
-  padding: 0.125rem 0.375rem;
-  border-radius: 0.25rem;
+  margin-bottom: 0.65em;
 }
 
 .latex-preview strong {
   font-weight: 700;
 }
 
-.latex-preview em {
-  font-style: italic;
+.latex-preview code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
 }
 
-.latex-vspace-sm {
-  height: 0.25rem;
+.latex-preview a {
+  color: var(--pen);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
-.latex-vspace-md {
-  height: 0.5rem;
+.latex-preview sup,
+.latex-preview sub {
+  font-size: 0.7em;
 }
 
-.latex-vspace-lg {
-  height: 1rem;
+.latex-sans {
+  font-family: var(--font-sans);
+  font-size: 0.93em;
 }
 
-/* KaTeX color override for dark mode */
-.dark .katex {
-  color: oklch(0.985 0 0);
+.latex-caps {
+  font-variant-caps: small-caps;
 }
 
-/* PDF mode overrides — force dark text on white background, standard LaTeX sizing */
-.pdf-preview-mode .latex-preview {
-  color: #1a1a1a;
-  font-size: 11pt;
-  line-height: 1.5;
+.latex-center {
+  text-align: center;
 }
 
-.pdf-preview-mode .latex-preview p {
+.latex-right {
+  text-align: right;
+}
+
+.latex-left {
+  text-align: left;
+}
+
+.latex-error {
+  color: var(--pen);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
+}
+
+.page-thumbnail .latex-error {
+  display: none;
+}
+
+.latex-title-block {
+  text-align: center;
+  margin-bottom: 2em;
+}
+
+.latex-doc-title {
+  font-size: 1.7em;
+  line-height: 1.25;
   margin-bottom: 0.5em;
 }
 
-.pdf-preview-mode .latex-preview p,
-.pdf-preview-mode .latex-preview li,
-.pdf-preview-mode .latex-preview strong,
-.pdf-preview-mode .latex-preview em,
-.pdf-preview-mode .latex-preview span,
-.pdf-preview-mode .latex-preview code,
-.pdf-preview-mode .latex-preview u {
-  color: #1a1a1a;
+.latex-doc-author,
+.latex-doc-date {
+  font-size: 1.1em;
 }
 
-.pdf-preview-mode h2.latex-section {
-  color: #1a1a1a;
-  font-size: 14pt;
-  margin-top: 1.5em;
-  margin-bottom: 0.5em;
-  border-bottom-color: #e5e5e5;
+.latex-doc-author {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5em 3em;
 }
 
-.pdf-preview-mode h3.latex-subsection {
-  color: #1a1a1a;
-  font-size: 12pt;
-  margin-top: 1.2em;
-  margin-bottom: 0.4em;
+.latex-part,
+.latex-chapter,
+.latex-section,
+.latex-subsection,
+.latex-subsubsection {
+  font-weight: 700;
+  line-height: 1.3;
+  break-after: avoid;
 }
 
-.pdf-preview-mode h4.latex-subsubsection {
-  color: #1a1a1a;
-  font-size: 11pt;
-  margin-top: 1em;
-  margin-bottom: 0.3em;
+.latex-part,
+.latex-chapter {
+  font-size: 1.9em;
+  margin: 1.2em 0 0.6em;
 }
 
-.pdf-preview-mode .latex-title-block {
-  border-bottom-color: #e5e5e5;
+.latex-section {
+  font-size: 1.4em;
+  margin: 1.2em 0 0.5em;
+}
+
+.latex-subsection {
+  font-size: 1.2em;
+  margin: 1.1em 0 0.4em;
+}
+
+.latex-subsubsection {
+  font-size: 1.05em;
+  margin: 1em 0 0.35em;
+}
+
+.latex-number {
+  margin-right: 0.8em;
+}
+
+.latex-preview > :first-child {
+  margin-top: 0;
+}
+
+.latex-contents {
   margin-bottom: 1.5em;
-  padding-bottom: 1em;
 }
 
-.pdf-preview-mode .latex-doc-title {
-  color: #1a1a1a;
-  font-size: 18pt;
+.latex-contents-section,
+.latex-contents-chapter,
+.latex-contents-part {
+  font-weight: 700;
+  margin-top: 0.4em;
 }
 
-.pdf-preview-mode .latex-doc-author {
-  color: #333;
-  font-size: 12pt;
+.latex-contents-subsection {
+  padding-left: 1.5em;
 }
 
-.pdf-preview-mode .latex-doc-date {
-  color: #555;
-  font-size: 11pt;
+.latex-contents-subsubsection {
+  padding-left: 3.8em;
 }
 
-.pdf-preview-mode .katex {
-  color: #1a1a1a;
+.latex-abstract {
+  margin: 0 9% 1.8em;
+  font-size: 0.92em;
 }
 
-.pdf-preview-mode .latex-math-block {
+.latex-abstract-title {
+  text-align: center;
+  font-weight: 700;
+}
+
+.latex-list {
+  list-style: none;
+  padding-left: 2.2em;
+  margin: 0.65em 0;
+}
+
+.latex-list > li {
+  position: relative;
+  min-height: 1.55em;
+  margin-bottom: 0.35em;
+}
+
+.latex-list > li > :last-child {
+  margin-bottom: 0;
+}
+
+.latex-list .latex-list {
+  margin: 0.35em 0;
+}
+
+.latex-label {
+  position: absolute;
+  right: 100%;
+  margin-right: 0.5em;
+  white-space: nowrap;
+}
+
+.latex-description {
+  padding-left: 1.6em;
+}
+
+.latex-description > li {
+  text-indent: -1.6em;
+}
+
+.latex-description > li > * {
+  text-indent: 0;
+}
+
+.latex-description > li > p:first-child {
+  text-indent: -1.6em;
+}
+
+.latex-math-block {
+  margin: 0.9em 0;
+  padding: 0.2em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.latex-math-block .katex-display {
+  margin: 0;
+}
+
+.latex-theorem {
+  margin: 1em 0;
+}
+
+.latex-qed {
+  float: right;
+  margin-left: 1em;
+}
+
+.latex-quote {
+  margin: 1em 2.2em;
+}
+
+.latex-frame {
+  margin: 1em 0;
+  padding: 0.8em 1em;
+  border: 1px solid currentColor;
+}
+
+.latex-frame > :last-child {
+  margin-bottom: 0;
+}
+
+.latex-box {
+  padding: 0.15em 0.35em;
+  border: 1px solid currentColor;
+}
+
+.latex-highlight {
+  padding: 0.1em 0.25em;
+}
+
+.latex-verbatim {
+  margin: 0.9em 0;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.latex-float {
+  margin: 1.3em 0;
+  break-inside: avoid;
+}
+
+.latex-caption {
+  margin: 0.6em 0;
+  text-align: center;
+}
+
+.latex-placeholder {
+  margin: 1em 0;
+  padding: 1.6em;
+  border: 1px dashed var(--input);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.latex-table {
+  margin: 0.9em 0;
+  overflow-x: auto;
+}
+
+.latex-tabular {
+  display: inline-table;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.latex-full {
+  width: 100%;
+}
+
+.latex-tabular td {
+  padding: 0.2em 0.6em;
+}
+
+.latex-tabular tr {
+  break-inside: avoid;
+}
+
+.latex-tabular .latex-rule-left {
+  border-left: 1px solid;
+}
+
+.latex-tabular .latex-rule-right {
+  border-right: 1px solid;
+}
+
+.latex-tabular .latex-rule-top {
+  border-top: 1px solid;
+}
+
+.latex-tabular .latex-rule-bottom {
+  border-bottom: 1px solid;
+}
+
+.latex-tabular .latex-thick-top {
+  border-top-width: 2px;
+}
+
+.latex-tabular .latex-thick-bottom {
+  border-bottom-width: 2px;
+}
+
+.latex-fill {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.latex-gap {
+  display: block;
+}
+
+.latex-space,
+.latex-bar {
+  display: inline-block;
+}
+
+.latex-bar {
+  background: currentColor;
+}
+
+.latex-rule {
   margin: 0.8em 0;
+  border-top: 1px solid currentColor;
 }
 
-.pdf-preview-mode .latex-tabular td {
-  border-color: #ddd;
-  color: #1a1a1a;
-  font-size: 10pt;
+.latex-logo sup {
+  font-size: 0.7em;
+  margin: 0 -0.12em 0 -0.32em;
+  vertical-align: 0.22em;
+  text-transform: uppercase;
 }
 
-.pdf-preview-mode .latex-tikz-placeholder {
-  border-color: #ccc;
-  color: #666;
+.latex-logo span {
+  margin: 0 -0.12em 0 -0.14em;
+  vertical-align: -0.2em;
+  text-transform: uppercase;
 }
 
-.pdf-preview-mode .latex-tikz-note {
-  color: #999;
+.latex-footnotes {
+  margin-top: 2em;
+  padding: 0.6em 0 0 1.4em;
+  border-top: 1px solid var(--input);
+  list-style: decimal;
+  font-size: 0.85em;
 }
 
-.pdf-preview-mode ul.latex-itemize,
-.pdf-preview-mode ol.latex-enumerate {
-  margin: 0.5em 0;
+.page-thumbnail {
+  container-type: inline-size;
 }
 
-.pdf-preview-mode ul.latex-itemize>li,
-.pdf-preview-mode ol.latex-enumerate>li {
-  margin-bottom: 0.3em;
+.page-thumbnail > * {
+  padding: 9cqw 11cqw;
 }
 
-@media print {
-  body * {
-    visibility: hidden;
-  }
+.page-thumbnail .latex-preview {
+  font-size: 2.4cqw;
+}
 
-  .pdf-preview-mode,
-  .pdf-preview-mode * {
-    visibility: visible;
-  }
+.page-thumbnail .latex-tabular td {
+  border-color: var(--input);
+}
 
-  .pdf-preview-mode {
-    position: absolute;
-    left: 0;
-    top: 0;
-    margin: 0;
-    padding: 0;
-    gap: 0 !important;
-  }
+/* Invisible text over a PDF page, so that it can be selected. The variables
+   are the ones PDF.js sets. */
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
 
-  .pdf-page {
-    box-shadow: none !important;
-    margin: 0 !important;
-    page-break-after: always;
-    break-after: page;
-  }
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
 
-  @page {
-    size: letter;
-    margin: 0;
-  }
+.pdf-text > :not(.markedContent),
+.pdf-text .markedContent span:not(.markedContent) {
+  font-size: calc(var(--total-scale-factor) * var(--font-height, 0));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1));
+}
+
+.pdf-text .markedContent {
+  display: contents;
+}
+
+.pdf-text ::selection {
+  color: transparent;
+  background: color-mix(in oklab, var(--pen) 25%, transparent);
+}
+
+.landing-example .katex-display,
+.landing-example .katex-display > .katex {
+  text-align: left;
+}
+
+.landing-example .latex-tabular td {
+  padding: 0.25rem 1.5rem;
 }

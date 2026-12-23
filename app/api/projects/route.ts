@@ -19,7 +19,7 @@ export async function GET() {
     .select({
       id: projects.id,
       title: projects.title,
-      snippet: sql<string>`substr(${projects.latexContent}, 1, 180)`,
+      snippet: sql<string>`substr(${projects.latexContent}, 1, 1500)`,
       updatedAt: projects.updatedAt,
       createdAt: projects.createdAt,
     })
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
   const project = await createProject({
     ownerId: user.id,
-    title: cleanTitle(body?.title) || "Untitled Project",
+    title: cleanTitle(body?.title) || "Untitled document",
     latexContent,
     welcome: WELCOME_MESSAGE,
     notes: "Initial project scaffold",

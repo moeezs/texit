@@ -5,8 +5,11 @@ import {
   useCallback,
   useRef,
   useEffect,
-  type ChangeEvent,
+  type ClipboardEvent,
+  type CSSProperties,
+  type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  useMemo,
 } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
@@ -14,31 +17,38 @@ import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import LatexRenderer from "@/components/latex-renderer";
-import CodeEditor from "@/components/code-editor";
+import PdfView from "@/components/pdf-view";
+import CodeEditor, { type CodeEditorHandle } from "@/components/code-editor";
 import {
+  ArrowUp,
   Loader2,
-  Paperclip,
-  X,
-  FileText,
-  Eye,
-  Download,
-  Code2,
-  Play,
-  Bot,
-  User,
-  Send,
-  Sparkles,
-  Check,
-  Copy,
+  Minus,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Paperclip,
+  Plus,
+  X,
 } from "lucide-react";
+import {
+  parseReply,
+  planEdit,
+  withDelimiters,
+  type Edit,
+} from "@/lib/assistant/reply";
+import { usePdf } from "@/lib/tex/use-pdf";
+import { isBlank } from "@/lib/tex/document";
+import type { TexProblem } from "@/lib/tex/errors";
+import { addPackages, missingPackages } from "@/lib/tex/packages";
+import { useAutosave, type SaveStatus } from "@/lib/use-autosave";
 import { WELCOME_MESSAGE } from "@/lib/editor-defaults";
 import { pdfToImages } from "@/lib/pdf-to-images";
+import { saveThumbnail } from "@/lib/thumbnails";
 import { resizeImage } from "@/lib/resize-image";
-import { ACCEPTED_FILES, MAX_ATTACHMENTS, resolveMimeType } from "@/lib/uploads";
-
-type PreviewMode = "preview" | "pdf";
+import {
+  ACCEPTED_FILES,
+  MAX_ATTACHMENTS,
+  resolveMimeType,
+} from "@/lib/uploads";
 
 interface ChatMessage {
   id: string;
@@ -46,16 +56,9 @@ interface ChatMessage {
   content: string;
   metadata?: {
     attachments?: { id?: string; name: string; type: string; url?: string }[];
+    replaces?: string;
   };
 }
-
-// Text, lists, headings or math that already has its own delimiters.
-const HAS_TEXT_OR_DELIMITERS =
-  /\$|\\[[(]|\\(?:(?:sub)*section|paragraph|text(?:bf|it|tt)|emph|underline|item|noindent|maketitle)\b|\\begin\{(?!(?:[pbBvV]?matrix|cases|array|aligned|gathered|split)\})|(?:^|\s)[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){2}/;
-
-/** Bare math like `x^2 + 1` only renders inside $$. */
-const toRenderable = (code: string) =>
-  HAS_TEXT_OR_DELIMITERS.test(code) ? code : `$$\n${code}\n$$`;
 
 /** Shows `code` and **bold** in the AI's plain-text sentences. */
 function FormattedText({ text }: { text: string }) {
@@ -77,7 +80,44 @@ function FormattedText({ text }: { text: string }) {
   });
 }
 
-function SnippetBox({ code }: { code: string }) {
+const EDIT_LABELS: Record<Edit["kind"], [string, string]> = {
+  insert: ["Insert", "Inserted"],
+  replace: ["Replace", "Replaced"],
+  selection: ["Replace selection", "Replaced"],
+  document: ["Replace document", "Replaced"],
+};
+
+interface Range {
+  from: number;
+  to: number;
+}
+
+function SnippetBox({
+  code,
+  find,
+  source,
+  selection,
+  onEdit,
+}: {
+  code: string;
+  find?: string;
+  source: string;
+  selection: Range;
+  onEdit: (edit: Edit) => void;
+}) {
+  const edit = useMemo(
+    () => planEdit(source, selection, code, find),
+    [source, selection, code, find],
+  );
+  const [done, setDone] = useState("");
+
+  const handleEdit = () => {
+    if (!edit) return;
+    onEdit(edit);
+    setDone(EDIT_LABELS[edit.kind][1]);
+    setTimeout(() => setDone(""), 2000);
+  };
+
   const [view, setView] = useState<"code" | "render">("render");
   const [copied, setCopied] = useState(false);
 
@@ -88,126 +128,139 @@ function SnippetBox({ code }: { code: string }) {
   };
 
   return (
-    <div className="my-1.5 rounded-lg border border-border/60 bg-background/50 overflow-hidden flex flex-col shadow-sm">
-      <div className="flex items-center justify-between px-2 py-1.5 bg-muted/40 border-b border-border/50">
-        <div className="flex items-center gap-1 p-0.5 bg-muted/50 rounded-md border border-border/50">
-          <button
-            onClick={() => setView("render")}
-            className={`text-xs font-medium flex items-center gap-1.5 px-2 py-1 rounded-sm transition-colors ${
-              view === "render"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Play className="size-3.5" /> Rendered
-          </button>
-          <button
-            onClick={() => setView("code")}
-            className={`text-xs font-medium flex items-center gap-1.5 px-2 py-1 rounded-sm transition-colors ${
-              view === "code"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Code2 className="size-3.5" /> Code
-          </button>
-        </div>
+    <div className="my-3 overflow-hidden rounded-md bg-sheet shadow-sheet ring-1 ring-foreground/10">
+      <div className="flex items-center justify-between border-b border-border px-1.5 py-1.5">
+        <Segments
+          label="Show"
+          value={view}
+          onChange={setView}
+          options={[
+            ["render", "Typeset"],
+            ["code", "Source"],
+          ]}
+        />
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
-            onClick={handleCopy}
-          >
-            {copied ? (
-              <Check className="size-3.5 mr-1 text-green-500" />
-            ) : (
-              <Copy className="size-3.5 mr-1" />
-            )}
+          <Button variant="ghost" size="sm" onClick={handleCopy}>
             {copied ? "Copied" : "Copy"}
           </Button>
+          {edit || done ? (
+            <Button size="sm" onClick={handleEdit} disabled={Boolean(done)}>
+              {done || (edit && EDIT_LABELS[edit.kind][0])}
+            </Button>
+          ) : null}
         </div>
       </div>
-      <div className="p-3 text-xs overflow-x-auto bg-background/80 min-h-[60px] flex items-center">
+      <div className="overflow-x-auto px-4 py-3">
         {view === "code" ? (
-          <pre className="font-mono text-muted-foreground whitespace-pre-wrap leading-relaxed w-full">
+          <pre className="font-mono text-sm leading-relaxed whitespace-pre-wrap">
             {code}
           </pre>
         ) : (
-          <div className="text-foreground w-full py-1">
-            <LatexRenderer content={toRenderable(code)} />
-          </div>
+          <LatexRenderer content={withDelimiters(code)} />
         )}
       </div>
     </div>
   );
 }
 
-function PaginatedPDF({ content, previewRef, zoom = 1 }: { content: string, previewRef: React.RefObject<HTMLDivElement | null>, zoom?: number }) {
-  const measureRef = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState(1);
-  const contentWidth = 624;
-  const contentHeight = 864;
-  const columnGap = 96;
-
-  useEffect(() => {
-    if (measureRef.current) {
-      // The browser natively flows content into additional columns. Calculate total columns = pages.
-      const sw = measureRef.current.scrollWidth;
-      const pageCount = Math.max(1, Math.round((sw + columnGap) / (contentWidth + columnGap)));
-      setPages(pageCount);
-    }
-  }, [content]);
-
+function Segments<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  className = "",
+}: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+  className?: string;
+}) {
   return (
-    <div className="flex flex-col items-center gap-8 pdf-preview-mode w-full" ref={previewRef}>
-      {/* Invisible measurement container to get true page count */}
-      <div className="absolute opacity-0 pointer-events-none left-0 top-0 overflow-hidden" style={{ width: 0, height: 0 }}>
-        <div 
-          ref={measureRef} 
-          style={{ 
-            height: `${contentHeight}px`,
-            columnWidth: `${contentWidth}px`,
-            columnGap: `${columnGap}px`,
-            columnFill: "auto",
-            width: "max-content",
-            fontFamily: "'Computer Modern Serif', Georgia, 'Times New Roman', serif",
-            fontSize: "11pt",
-            lineHeight: "1.5",
-          }}
+    <div
+      role="group"
+      aria-label={label}
+      className={`flex rounded-lg bg-foreground/7 p-0.5 ${className}`}
+    >
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          aria-pressed={option === value}
+          onClick={() => onChange(option)}
+          className="flex-1 rounded-md px-3 py-1 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-sheet aria-pressed:text-foreground aria-pressed:shadow-sheet"
         >
-          <LatexRenderer content={content} />
-        </div>
-      </div>
-
-      {Array.from({ length: pages }).map((_, i) => (
-        <div key={i} style={{ width: 816 * zoom, height: 1056 * zoom, marginBottom: 32 * zoom }} className="relative shrink-0">
-          <div 
-            className="pdf-page bg-white absolute top-0 left-0 shadow-2xl shadow-black/40 origin-top-left"
-            style={{ width: '816px', height: '1056px', padding: '96px', boxSizing: 'border-box', transform: `scale(${zoom})` }}
-          >
-          <div className="relative w-full h-full overflow-hidden">
-            <div 
-              className="absolute top-0"
-              style={{ 
-                left: `-${i * (contentWidth + columnGap)}px`, 
-                width: `${pages * contentWidth + (pages - 1) * columnGap}px`,
-                height: `${contentHeight}px`,
-                columnWidth: `${contentWidth}px`,
-                columnGap: `${columnGap}px`,
-                columnFill: "auto",
-                fontFamily: "'Computer Modern Serif', Georgia, 'Times New Roman', serif",
-                fontSize: "11pt",
-                lineHeight: "1.5",
-                color: "#1a1a1a"
-              }}
-            >
-              <LatexRenderer content={content} />
-            </div>
-          </div>
-        </div>
-        </div>
+          {text}
+        </button>
       ))}
+    </div>
+  );
+}
+
+function SaveIndicator({
+  status,
+  onRetry,
+}: {
+  status: SaveStatus;
+  onRetry: () => void;
+}) {
+  return (
+    <span role="status" className="text-sm whitespace-nowrap">
+      {status === "error" ? (
+        <button onClick={onRetry} className="text-destructive hover:underline">
+          Not saved. Retry
+        </button>
+      ) : (
+        <span className="hidden text-muted-foreground sm:inline">
+          {status === "saved" ? "Saved" : "Saving…"}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const DEFAULT_PAGE_WIDTH = 816;
+
+function ProblemBar({
+  problem,
+  stale,
+  onShow,
+  onAddPackage,
+}: {
+  problem: TexProblem;
+  stale: boolean;
+  onShow: (line: number) => void;
+  onAddPackage?: () => void;
+}) {
+  const { line, message } = problem;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-sheet px-4 py-2.5 text-sm"
+    >
+      <p className="min-w-52 flex-1">
+        {line ? (
+          <span className="font-medium text-destructive">Line {line}. </span>
+        ) : null}
+        {message}
+        {stale ? (
+          <span className="text-muted-foreground">
+            {" "}
+            Showing the last version that worked.
+          </span>
+        ) : null}
+      </p>
+      <div className="flex gap-2">
+        {line ? (
+          <Button variant="outline" size="sm" onClick={() => onShow(line)}>
+            Go to line
+          </Button>
+        ) : null}
+        {onAddPackage ? (
+          <Button size="sm" onClick={onAddPackage}>
+            Add package
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -221,20 +274,25 @@ export default function EditorPage() {
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showLeftPanel, setShowLeftPanel] = useState(true);
-  const [previewMode, setPreviewMode] = useState<PreviewMode>("preview");
-  const [pdfZoom, setPdfZoom] = useState(1);
+  const [chosenZoom, setChosenZoom] = useState<number | null>(null);
+  const [paneWidth, setPaneWidth] = useState(0);
+  const [pageWidth, setPageWidth] = useState(DEFAULT_PAGE_WIDTH);
+  const pdfZoom =
+    chosenZoom ?? (paneWidth ? Math.min(1, paneWidth / pageWidth) : 1);
+  const [mobilePane, setMobilePane] = useState<"write" | "page">("write");
+  const previewPaneRef = useRef<HTMLDivElement>(null);
   const [projectId, setProjectId] = useState(
-    routeProjectId && routeProjectId !== "new" ? routeProjectId : ""
+    routeProjectId && routeProjectId !== "new" ? routeProjectId : "",
   );
-  const [projectTitle, setProjectTitle] = useState("Untitled Project");
+  const [projectTitle, setProjectTitle] = useState("Untitled document");
   const [loadingProject, setLoadingProject] = useState(true);
-  const [savingProject, setSavingProject] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-  const [threads, setThreads] = useState<{ id: string; title: string; updated_at: string }[]>([]);
+  const [threads, setThreads] = useState<
+    { id: string; title: string; updated_at: string }[]
+  >([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
-  const [initialLatexCode, setInitialLatexCode] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -242,9 +300,17 @@ export default function EditorPage() {
       content: WELCOME_MESSAGE,
     },
   ]);
-  const previewRef = useRef<HTMLDivElement>(null);
+  const { saveStatus, saveNow, markSaved } = useAutosave(projectId, latexCode);
+  const { pdf, problem, offline, busy, compile } = usePdf(
+    latexCode,
+    !loadingProject && paneWidth > 0,
+  );
+  const [exporting, setExporting] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<CodeEditorHandle>(null);
+  const [selection, setSelection] = useState<Range>({ from: 0, to: 0 });
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [verticalSplitRatio, setVerticalSplitRatio] = useState(0.4);
   const isDraggingHoriz = useRef(false);
@@ -254,7 +320,7 @@ export default function EditorPage() {
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, generating]);
 
   useEffect(() => {
     let cancelled = false;
@@ -281,13 +347,18 @@ export default function EditorPage() {
           return;
         }
 
-        const createPayload = (await createResponse.json().catch(() => null)) as
-          | { error?: string; project?: { id: string } }
-          | null;
+        const createPayload = (await createResponse
+          .json()
+          .catch(() => null)) as {
+          error?: string;
+          project?: { id: string };
+        } | null;
 
         if (!createResponse.ok || !createPayload?.project) {
           if (!cancelled) {
-            setErrorMessage(createPayload?.error ?? "Failed to create project.");
+            setErrorMessage(
+              createPayload?.error ?? "Failed to create project.",
+            );
             setLoadingProject(false);
           }
           return;
@@ -308,19 +379,17 @@ export default function EditorPage() {
         return;
       }
 
-      const payload = (await response.json().catch(() => null)) as
-        | {
-            error?: string;
-            project?: {
-              id: string;
-              title: string;
-              latexContent: string;
-              threadId: string | null;
-              threads: { id: string; title: string; updated_at: string }[];
-              messages: ChatMessage[];
-            };
-          }
-        | null;
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+        project?: {
+          id: string;
+          title: string;
+          latexContent: string;
+          threadId: string | null;
+          threads: { id: string; title: string; updated_at: string }[];
+          messages: ChatMessage[];
+        };
+      } | null;
 
       if (!response.ok || !payload?.project) {
         if (!cancelled) {
@@ -334,7 +403,7 @@ export default function EditorPage() {
         setProjectId(payload.project.id);
         setProjectTitle(payload.project.title);
         setLatexCode(payload.project.latexContent || "");
-        setInitialLatexCode(payload.project.latexContent || "");
+        markSaved(payload.project.latexContent || "");
         setThreads(payload.project.threads || []);
         setActiveThreadId(payload.project.threadId);
         setMessages(
@@ -346,7 +415,7 @@ export default function EditorPage() {
                   role: "assistant",
                   content: WELCOME_MESSAGE,
                 },
-              ]
+              ],
         );
         setLoadingProject(false);
       }
@@ -357,14 +426,16 @@ export default function EditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [routeProjectId, router]);
+  }, [routeProjectId, router, markSaved]);
 
   const handleGenerate = useCallback(async () => {
     if ((!prompt.trim() && pendingFiles.length === 0) || !projectId) return;
+    // Enter still works while a reply is on its way, and would use up another.
+    if (generating) return;
 
     const currentPrompt = prompt;
     const currentFiles = [...pendingFiles];
-    
+
     setPrompt("");
     setPendingFiles([]);
     setGenerating(true);
@@ -376,34 +447,51 @@ export default function EditorPage() {
       role: "user",
       content: currentPrompt,
       metadata: {
-        attachments: currentFiles.map(f => ({
+        attachments: currentFiles.map((f) => ({
           id: `temp-asset-${Math.random()}`,
           name: f.name,
           type: f.type,
-          url: URL.createObjectURL(f)
-        }))
-      }
+          url: URL.createObjectURL(f),
+        })),
+      },
     };
-    
+
     setMessages((prev) => [...prev, optimisticMessage]);
 
     try {
-      const attachmentsMeta: { id?: string; name: string; type: string; url?: string }[] = [];
-      
+      const attachmentsMeta: {
+        id?: string;
+        name: string;
+        type: string;
+        url?: string;
+      }[] = [];
+
       for (const file of currentFiles) {
         const formData = new FormData();
         formData.append("file", await resizeImage(file));
 
-        const uploadRes = await fetch(`/api/projects/${projectId}/attachments`, {
-          method: "POST",
-          body: formData,
-        });
+        const uploadRes = await fetch(
+          `/api/projects/${projectId}/attachments`,
+          {
+            method: "POST",
+            body: formData,
+          },
+        );
 
-        const uploadPayload = (await uploadRes.json().catch(() => null)) as { error?: string; asset?: { id: string } } | null;
+        const uploadPayload = (await uploadRes.json().catch(() => null)) as {
+          error?: string;
+          asset?: { id: string };
+        } | null;
         if (!uploadRes.ok || !uploadPayload?.asset?.id) {
-          throw new Error(uploadPayload?.error || `Failed to upload ${file.name}`);
+          throw new Error(
+            uploadPayload?.error || `Failed to upload ${file.name}`,
+          );
         }
-        attachmentsMeta.push({ id: uploadPayload.asset.id, name: file.name, type: file.type });
+        attachmentsMeta.push({
+          id: uploadPayload.asset.id,
+          name: file.name,
+          type: file.type,
+        });
       }
 
       const response = await fetch(`/api/projects/${projectId}/messages`, {
@@ -412,13 +500,22 @@ export default function EditorPage() {
         body: JSON.stringify({
           content: currentPrompt,
           threadId: activeThreadId || "new",
-          attachmentIds: attachmentsMeta.map(a => a.id),
+          attachmentIds: attachmentsMeta.map((a) => a.id),
+          document: {
+            source: latexCode,
+            ...selection,
+            ...(problem && {
+              problem: `${problem.line ? `Line ${problem.line}: ` : ""}${problem.message}`,
+            }),
+          },
         }),
       });
 
-      const payload = (await response.json().catch(() => null)) as
-        | { error?: string; threadId?: string; messages?: ChatMessage[] }
-        | null;
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+        threadId?: string;
+        messages?: ChatMessage[];
+      } | null;
       const returnedMessages = payload?.messages;
 
       if (!response.ok || !returnedMessages) {
@@ -426,65 +523,108 @@ export default function EditorPage() {
       }
 
       setMessages((prev) => [
-        ...prev.filter(m => m.id !== optimisticTempId),
-        ...returnedMessages
+        ...prev.filter((m) => m.id !== optimisticTempId),
+        ...returnedMessages,
       ]);
-      
+
       if (payload?.threadId && payload.threadId !== activeThreadId) {
-         setActiveThreadId(payload.threadId);
-         setThreads(prev => {
-           if (prev.find(t => t.id === payload.threadId)) return prev;
-           return [{ id: payload.threadId!, title: "Project Assistant", updated_at: new Date().toISOString() }, ...prev];
-         });
+        setActiveThreadId(payload.threadId);
+        setThreads((prev) => {
+          if (prev.find((t) => t.id === payload.threadId)) return prev;
+          return [
+            {
+              id: payload.threadId!,
+              title: "Project Assistant",
+              updated_at: new Date().toISOString(),
+            },
+            ...prev,
+          ];
+        });
       }
     } catch (err: unknown) {
       const error = err as Error;
-      setMessages((prev) => prev.filter(m => m.id !== optimisticTempId));
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticTempId));
       setPrompt(currentPrompt);
       setPendingFiles(currentFiles);
       setErrorMessage(error.message || "An error occurred");
     } finally {
       setGenerating(false);
     }
-  }, [projectId, prompt, pendingFiles, activeThreadId, threads]);
+  }, [
+    projectId,
+    prompt,
+    pendingFiles,
+    activeThreadId,
+    generating,
+    latexCode,
+    selection,
+    problem,
+  ]);
 
-  const handleUploadFile = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
+  const addFiles = async (files: File[]) => {
+    if (!projectId || files.length === 0) return;
+    setErrorMessage("");
 
-      if (!file || !projectId) {
-        return;
+    const slots = MAX_ATTACHMENTS - pendingFiles.length;
+    const added: File[] = [];
+    for (const file of files) {
+      if (added.length >= slots) {
+        setErrorMessage(`You can attach up to ${MAX_ATTACHMENTS} files.`);
+        break;
       }
-
-      event.target.value = "";
-      setErrorMessage("");
-
-      let files = [file];
       if (file.type === "application/pdf") {
-        const slots = MAX_ATTACHMENTS - pendingFiles.length;
-        if (slots <= 0) return;
         try {
-          const { images, pageCount } = await pdfToImages(file, slots);
-          files = images;
+          const { images, pageCount } = await pdfToImages(
+            file,
+            slots - added.length,
+          );
+          added.push(...images);
           if (pageCount > images.length) {
             setErrorMessage(
-              `Only the first ${images.length} of ${pageCount} pages were attached.`
+              `Only the first ${images.length} of ${pageCount} pages were attached.`,
             );
           }
         } catch {
           setErrorMessage("Couldn't open that PDF.");
-          return;
         }
-      } else if (!resolveMimeType(file.name, file.type)) {
-        setErrorMessage("Only PNG, JPEG, WebP, PDF and text files are supported.");
-        return;
+      } else if (resolveMimeType(file.name, file.type)) {
+        added.push(file);
+      } else {
+        setErrorMessage(
+          "Only PNG, JPEG, WebP, PDF and text files are supported.",
+        );
       }
+    }
+    setPendingFiles((prev) => [...prev, ...added].slice(0, MAX_ATTACHMENTS));
+  };
 
-      setPendingFiles((prev) => [...prev, ...files].slice(0, MAX_ATTACHMENTS));
+  const handlePaste = (event: ClipboardEvent) => {
+    const files = [...event.clipboardData.files];
+    // Text copied from Word or Excel comes with a picture of itself.
+    if (!files.length || event.clipboardData.getData("text/plain")) return;
+    event.preventDefault();
+    void addFiles(files);
+  };
+
+  const dropHandlers = {
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      setDraggingFiles(true);
     },
-    [projectId, pendingFiles.length]
-  );
-  
+    onDragLeave: (event: DragEvent) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        setDraggingFiles(false);
+      }
+    },
+    onDrop: (event: DragEvent) => {
+      setDraggingFiles(false);
+      if (!event.dataTransfer.files.length) return;
+      event.preventDefault();
+      void addFiles([...event.dataTransfer.files]);
+    },
+  };
+
   const handleThreadSwitch = async (threadId: string) => {
     if (threadId === activeThreadId) return;
 
@@ -504,10 +644,13 @@ export default function EditorPage() {
     setLoadingThread(true);
     setErrorMessage("");
 
-    const res = await fetch(`/api/projects/${projectId}/messages?threadId=${threadId}`);
-    const payload = (await res.json().catch(() => null)) as
-      | { error?: string; messages?: ChatMessage[] }
-      | null;
+    const res = await fetch(
+      `/api/projects/${projectId}/messages?threadId=${threadId}`,
+    );
+    const payload = (await res.json().catch(() => null)) as {
+      error?: string;
+      messages?: ChatMessage[];
+    } | null;
 
     setLoadingThread(false);
 
@@ -516,7 +659,11 @@ export default function EditorPage() {
       return;
     }
 
-    setMessages(payload.messages.length ? payload.messages : [{ id: "welcome", role: "assistant", content: WELCOME_MESSAGE }]);
+    setMessages(
+      payload.messages.length
+        ? payload.messages
+        : [{ id: "welcome", role: "assistant", content: WELCOME_MESSAGE }],
+    );
   };
 
   const handleCopy = useCallback(async () => {
@@ -525,27 +672,8 @@ export default function EditorPage() {
     setTimeout(() => setCopied(false), 2000);
   }, [latexCode]);
 
-  const handleDownloadPDF = useCallback(() => {
-    const originalTitle = document.title;
-    document.title = projectTitle || "Untitled Project";
-
-    const triggerPrint = () => {
-      window.print();
-      document.title = originalTitle;
-    };
-
-    if (previewMode !== "pdf") {
-      setPreviewMode("pdf");
-      setTimeout(triggerPrint, 500);
-    } else {
-      triggerPrint();
-    }
-  }, [previewMode, projectTitle]);
-
   const handleSaveTitle = useCallback(async () => {
     if (!projectId || !projectTitle.trim()) return;
-
-    setSavingProject(true);
 
     const response = await fetch(`/api/projects/${projectId}`, {
       method: "PATCH",
@@ -555,53 +683,91 @@ export default function EditorPage() {
       body: JSON.stringify({
         title: projectTitle.trim(),
       }),
-    });
+    }).catch(() => null);
 
-    setSavingProject(false);
-    
-    if (!response.ok) {
+    if (!response?.ok) {
       setErrorMessage("Failed to save project title.");
     }
   }, [projectId, projectTitle]);
 
-  const handleSaveProject = useCallback(async () => {
-    if (!projectId) return;
-
-    setSavingProject(true);
-    setErrorMessage("");
-
-    const response = await fetch(`/api/projects/${projectId}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        latexContent: latexCode,
-      }),
+  useEffect(() => {
+    const pane = previewPaneRef.current;
+    if (!pane) return;
+    const observer = new ResizeObserver(() => {
+      const style = getComputedStyle(pane);
+      const room =
+        pane.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight);
+      setPaneWidth(Math.max(0, room));
     });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, []);
 
-    const payload = (await response.json().catch(() => null)) as
-      | { error?: string; project?: { title: string } }
-      | null;
+  const keepThumbnail = useCallback(
+    (page: HTMLCanvasElement) =>
+      void saveThumbnail(projectId, page).catch(() => {}),
+    [projectId],
+  );
 
-    setSavingProject(false);
-
-    if (!response.ok) {
-      setErrorMessage(payload?.error ?? "Failed to save project.");
+  const handleDownload = useCallback(async () => {
+    setExporting(true);
+    const data = await compile();
+    setExporting(false);
+    if (!data) {
+      setMobilePane("page");
       return;
     }
-  }, [latexCode, projectId]);
+    const url = URL.createObjectURL(
+      new Blob([data], { type: "application/pdf" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${projectTitle.trim().replace(/[\\/:*?"<>|]+/g, "-") || "Untitled document"}.pdf`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, [compile, projectTitle]);
 
+  // The browser would print the editor, not the document.
   useEffect(() => {
-    if (!projectId || latexCode === initialLatexCode || savingProject) return;
-    
-    const timeout = setTimeout(() => {
-      handleSaveProject();
-      setInitialLatexCode(latexCode);
-    }, 2000);
-    
-    return () => clearTimeout(timeout);
-  }, [latexCode, initialLatexCode, projectId, savingProject, handleSaveProject]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "p" || !(event.metaKey || event.ctrlKey)) return;
+      if (event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      void handleDownload();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleDownload]);
+
+  const handleShowLine = (line: number) => {
+    setMobilePane("write");
+    setShowLeftPanel(true);
+    requestAnimationFrame(() => editorRef.current?.goToLine(line));
+  };
+
+  const handleEdit = (edit: Edit) => {
+    const packages =
+      edit.kind === "document"
+        ? null
+        : addPackages(latexCode, missingPackages(latexCode, edit.text));
+    editorRef.current?.edit(
+      edit,
+      packages && (packages.from < edit.from || packages.from > edit.to)
+        ? [packages]
+        : [],
+    );
+  };
+
+  const missingPackage = problem?.addPackage
+    ? addPackages(latexCode, [problem.addPackage])
+    : null;
+
+  const changeZoom = (step: number) =>
+    setChosenZoom(
+      Math.min(3, Math.max(0.25, Math.round((pdfZoom + step) * 4) / 4)),
+    );
 
   const handleMouseUpGlobal = useCallback(() => {
     isDraggingHoriz.current = false;
@@ -647,396 +813,433 @@ export default function EditorPage() {
     document.body.style.userSelect = "none";
   };
 
-  const renderMessageContent = (content: string) => {
-    const parts = content.split(/(```(?:latex)?\n[\s\S]*?\n```)/g);
-    return parts.map((part, index) => {
-      if (part.startsWith("```")) {
-        const code = part
-          .replace(/^```(?:latex)?\n/, "")
-          .replace(/\n```$/, "");
-          
-        if (!code.trim() || code.trim() === "none" || code.trim() === "null") {
-          return null;
-        }
-        
-        return <SnippetBox key={index} code={code} />;
-      }
-
-      if (!part.trim()) return null;
-
-      return (
-        <span
+  const renderReply = ({ content, metadata }: ChatMessage) =>
+    parseReply(content).map((part, index) =>
+      part.type === "code" ? (
+        <SnippetBox
           key={index}
-          className="whitespace-pre-wrap font-sans block mb-1.5"
-        >
-          <FormattedText text={part.trim()} />
-        </span>
-      );
-    });
-  };
+          code={part.code}
+          find={part.find ?? metadata?.replaces}
+          source={latexCode}
+          selection={selection}
+          onEdit={handleEdit}
+        />
+      ) : (
+        <p key={index} className="mb-1.5 whitespace-pre-wrap">
+          <FormattedText text={part.text} />
+        </p>
+      ),
+    );
+
+  const selectedLines =
+    selection.to > selection.from
+      ? latexCode.slice(selection.from, selection.to).trim().split("\n").length
+      : 0;
 
   return (
-    <div className="h-screen flex flex-col bg-background">
-      <header className="shrink-0 border-b border-border/50 bg-background/80 backdrop-blur-xl z-10">
-        <div className="flex items-center justify-between px-4 h-14">
-          <div className="flex items-center gap-3">
-            <Link href="/dashboard" className="flex items-center gap-2">
-              <Logo className="size-8 text-foreground" />
+    <div className="grain flex h-dvh flex-col bg-background">
+      <header className="shrink-0 border-b border-border">
+        <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+            <Link
+              href="/dashboard"
+              aria-label="Your documents"
+              className="shrink-0"
+            >
+              <Logo className="size-8" />
             </Link>
-            <div className="h-4 w-px bg-border" />
-          <input
-            type="text"
-            className="font-medium text-sm bg-transparent border-0 outline-none w-[200px] truncate focus:ring-1 focus:ring-border rounded-sm px-1 -ml-1 text-foreground"
-            value={projectTitle}
-            onChange={(e) => setProjectTitle(e.target.value)}
-            onBlur={() => void handleSaveTitle()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            placeholder="Untitled Project"
-          />
-        </div>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8"
-              onClick={() => setShowLeftPanel(!showLeftPanel)}
-              title={showLeftPanel ? "Hide editor" : "Show editor"}
-            >
-              {showLeftPanel ? (
-                <PanelLeftClose className="size-4" />
-              ) : (
-                <PanelLeftOpen className="size-4" />
-              )}
-            </Button>
+            <input
+              type="text"
+              aria-label="Document name"
+              className="font-tex field-sizing-content max-w-md min-w-20 truncate rounded-sm bg-transparent px-1.5 py-1 text-xl outline-none hover:bg-foreground/5 focus:bg-sheet focus:ring-1 focus:ring-ring"
+              value={projectTitle}
+              onChange={(e) => setProjectTitle(e.target.value)}
+              onBlur={() => void handleSaveTitle()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              placeholder="Untitled document"
+            />
+            {!loadingProject && projectId ? (
+              <SaveIndicator status={saveStatus} onRetry={saveNow} />
+            ) : null}
+          </div>
 
-            <div className="h-5 w-px bg-border/50 mx-0.5" />
-
-            <div className="flex items-center rounded-lg border border-border/50 p-0.5">
-              <button
-                onClick={() => setPreviewMode("preview")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  previewMode === "preview"
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Eye className="size-3.5" />
-                Preview
-              </button>
-              <button
-                onClick={() => setPreviewMode("pdf")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  previewMode === "pdf"
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <FileText className="size-3.5" />
-                PDF
-              </button>
-            </div>
-
-            {previewMode === "pdf" && (
-              <>
-                <div className="h-5 w-px bg-border/50 mx-0.5" />
-                <div className="flex items-center rounded-lg border border-border/50 p-0.5">
-                  <button 
-                    onClick={() => setPdfZoom(z => Math.max(0.25, z - 0.25))} 
-                    className="px-2 hover:bg-muted rounded-md text-muted-foreground font-semibold"
-                  >
-                    -
-                  </button>
-                  <span className="text-[10px] w-8 text-center font-mono">{Math.round(pdfZoom * 100)}%</span>
-                  <button 
-                    onClick={() => setPdfZoom(z => Math.min(3, z + 0.25))} 
-                    className="px-2 hover:bg-muted rounded-md text-muted-foreground font-semibold"
-                  >
-                    +
-                  </button>
-                </div>
-              </>
-            )}
-
-            <div className="h-5 w-px bg-border/50 mx-0.5" />
-
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8"
-              onClick={handleCopy}
-            >
-              {copied ? (
-                <Check className="mr-1.5 size-3.5" />
-              ) : (
-                <Copy className="mr-1.5 size-3.5" />
-              )}
-              {copied ? "Copied" : "Copy"}
-            </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="hidden items-center gap-2 md:flex">
+              <div className="flex items-center text-sm">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Zoom out"
+                  onClick={() => changeZoom(-0.25)}
+                >
+                  <Minus />
+                </Button>
+                <button
+                  onClick={() => setChosenZoom(null)}
+                  title="Fit to width"
+                  className="w-11 text-center tabular-nums"
+                >
+                  {Math.round(pdfZoom * 100)}%
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Zoom in"
+                  onClick={() => changeZoom(0.25)}
+                >
+                  <Plus />
+                </Button>
+              </div>
               <Button
-                variant="outline"
-                size="sm"
-                className="gap-2"
-                onClick={handleDownloadPDF}
-                disabled={loadingProject}
+                variant="ghost"
+                size="icon"
+                className="size-9"
+                onClick={() => setShowLeftPanel(!showLeftPanel)}
+                aria-label={showLeftPanel ? "Hide editor" : "Show editor"}
+                title={showLeftPanel ? "Hide editor" : "Show editor"}
               >
-                <Download className="size-4" />
-                <span className="hidden sm:inline">Download PDF</span>
-                <span className="sm:hidden">PDF</span>
+                {showLeftPanel ? <PanelLeftClose /> : <PanelLeftOpen />}
               </Button>
+            </div>
+            <Button
+              variant="pen"
+              className="h-9 px-3"
+              onClick={() => void handleDownload()}
+              disabled={loadingProject || exporting || isBlank(latexCode)}
+            >
+              {exporting ? <Loader2 className="animate-spin" /> : null}
+              <span className="hidden sm:inline">Download PDF</span>
+              <span className="sm:hidden">PDF</span>
+            </Button>
           </div>
         </div>
+
+        <Segments
+          label="View"
+          className="mx-3 mb-2.5 md:hidden"
+          value={mobilePane}
+          onChange={setMobilePane}
+          options={[
+            ["write", "Write"],
+            ["page", "Preview"],
+          ]}
+        />
       </header>
 
-      <div className="flex-1 flex overflow-hidden relative" ref={containerRef}>
-        {showLeftPanel && (
-          <>
-            <div
-              className="flex flex-col min-w-0 bg-background"
-              style={{ width: `${splitRatio * 100}%` }}
-              ref={leftPaneRef}
-            >
-              <div
-                className="flex flex-col min-h-0 bg-background pt-2"
-                style={{ height: `${verticalSplitRatio * 100}%` }}
+      <div
+        className="relative flex flex-1 overflow-hidden"
+        ref={containerRef}
+        style={{ "--split": `${splitRatio * 100}%` } as CSSProperties}
+      >
+        <div
+          ref={leftPaneRef}
+          className={`w-full min-w-0 flex-col md:w-[var(--split)] ${
+            mobilePane === "write" ? "flex" : "hidden"
+          } ${showLeftPanel ? "md:flex" : "md:hidden"}`}
+        >
+          <section
+            aria-label="Assistant"
+            className="relative flex min-h-0 flex-col"
+            {...dropHandlers}
+            style={{ height: `${verticalSplitRatio * 100}%` }}
+          >
+            {draggingFiles ? (
+              <p className="font-tex pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-pen bg-sheet/95 text-xl">
+                Drop it here
+              </p>
+            ) : null}
+            <div className="flex items-center justify-between px-4 pt-3 pb-1">
+              <h2 className="font-tex text-lg">Assistant</h2>
+              <select
+                aria-label="Chat"
+                className="max-w-40 cursor-pointer truncate rounded-sm bg-transparent text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                value={activeThreadId || "new"}
+                onChange={(e) => void handleThreadSwitch(e.target.value)}
               >
-                <div className="px-4 pb-2 flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles className="size-3.5" /> AI Assistant
-                  </span>
-                  <select
-                    className="bg-transparent text-[10px] text-muted-foreground outline-none border-none cursor-pointer pr-1 w-28 text-right truncate"
-                    value={activeThreadId || "new"}
-                    onChange={(e) => void handleThreadSwitch(e.target.value)}
-                  >
-                    <option value="new">+ New Chat</option>
-                    {threads.map(t => (
-                      <option key={t.id} value={t.id}>
-                        {new Date(t.updated_at).toLocaleDateString()}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {errorMessage ? (
-                  <div className="px-4 pb-2">
-                    <p className="text-xs text-destructive">{errorMessage}</p>
-                  </div>
-                ) : null}
+                <option value="new">New chat</option>
+                {threads.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {new Date(t.updated_at).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                    })}{" "}
+                    chat
+                  </option>
+                ))}
+              </select>
+            </div>
+            {errorMessage ? (
+              <p role="alert" className="px-4 pb-1 text-sm text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
 
-                <div className="flex-1 overflow-y-auto px-4 min-h-0">
-                  <div className="space-y-4 py-2">
-                    {loadingThread ? (
-                      <div className="flex justify-center py-6">
-                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                      </div>
-                    ) : messages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`flex gap-3 ${
-                          msg.role === "user" ? "justify-end" : "justify-start"
-                        }`}
-                      >
-                        {msg.role === "assistant" && (
-                          <div className="size-7 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
-                            <Bot className="size-4 text-primary" />
-                          </div>
-                        )}
-                        <div
-                          className={`rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
-                            msg.role === "user"
-                              ? "bg-primary text-primary-foreground max-w-[80%]"
-                              : "bg-muted/30 text-foreground max-w-[95%]"
-                          }`}
-                        >
-                          {msg.role === "user" ? (
-                            <>
-                              {msg.metadata?.attachments && msg.metadata.attachments.length > 0 && (
-                                <div className="flex flex-wrap gap-2 mb-2">
-                                  {msg.metadata.attachments.map((att: { id?: string; name: string; type: string; url?: string }, i: number) => (
-                                    <div key={i} className="flex items-center gap-1 rounded-sm text-[10px] overflow-hidden max-w-[200px]">
-                                      {att.type?.startsWith("image/") ? (
-                                        <div className="relative border border-primary-foreground/20 rounded-md overflow-hidden shadow-sm">
-                                          <img 
-                                            src={att.url || `/api/projects/${projectId}/attachments/${att.id}`} 
-                                            alt={att.name} 
-                                            className="w-full h-auto max-h-[160px] object-cover" 
-                                          />
-                                        </div>
-                                      ) : (
-                                        <div className="flex items-center gap-1 bg-primary-foreground/20 px-2 py-1 rounded-sm">
-                                          <Paperclip className="size-3 shrink-0" />
-                                          <span className="truncate max-w-[120px]">{att.name}</span>
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              <span className="whitespace-pre-wrap">{msg.content}</span>
-                            </>
-                          ) : (
-                            renderMessageContent(msg.content)
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-2 text-[0.9375rem] leading-relaxed">
+              {loadingThread ? (
+                <Loader2 className="mx-auto my-6 size-5 animate-spin text-muted-foreground" />
+              ) : (
+                messages.map((msg) =>
+                  msg.role === "assistant" ? (
+                    <div key={msg.id}>{renderReply(msg)}</div>
+                  ) : (
+                    <div
+                      key={msg.id}
+                      className="ml-auto w-fit max-w-[85%] rounded-lg bg-desk px-4 py-2.5"
+                    >
+                      {msg.metadata?.attachments?.length ? (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          {msg.metadata.attachments.map((att, i) =>
+                            att.type?.startsWith("image/") ? (
+                              <img
+                                key={i}
+                                src={
+                                  att.url ||
+                                  `/api/projects/${projectId}/attachments/${att.id}`
+                                }
+                                alt={att.name}
+                                className="max-h-40 max-w-48 rounded-sm object-cover"
+                              />
+                            ) : (
+                              <span
+                                key={i}
+                                className="flex max-w-48 items-center gap-1 text-sm"
+                              >
+                                <Paperclip className="size-3.5 shrink-0" />
+                                <span className="truncate">{att.name}</span>
+                              </span>
+                            ),
                           )}
                         </div>
-                        {msg.role === "user" && (
-                          <div className="size-7 rounded-md bg-muted flex items-center justify-center shrink-0 mt-0.5">
-                            <User className="size-4 text-muted-foreground" />
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    {generating && (
-                      <div className="flex gap-3 justify-start">
-                        <div className="size-7 rounded-md bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
-                          <Bot className="size-4 text-primary" />
-                        </div>
-                        <div className="bg-muted/30 rounded-xl px-4 py-3 text-xs text-muted-foreground">
-                          <Loader2 className="size-4 animate-spin" />
-                        </div>
-                      </div>
-                    )}
-                    <div ref={chatEndRef} />
-                  </div>
-                </div>
-
-                <div className="px-4 pb-2 pt-1">
-                  {pendingFiles.length > 0 && (
-                    <div className="flex gap-2 mb-2 px-1">
-                      {pendingFiles.map((file, i) => (
-                        <div key={i} className="relative size-12 group">
-                          <div className="size-full rounded-md border border-border/50 overflow-hidden bg-muted/20">
-                            {file.type.startsWith("image/") ? (
-                              <img src={URL.createObjectURL(file)} alt="" className="size-full object-cover opacity-80" />
-                            ) : (
-                              <div className="size-full flex justify-center items-center text-[10px] text-muted-foreground break-all p-1 text-center leading-tight">
-                                {file.name.length > 15 ? file.name.slice(0, 12) + "..." : file.name}
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            onClick={() => setPendingFiles(prev => prev.filter((_, index) => index !== i))}
-                            className="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-destructive flex items-center justify-center text-destructive-foreground opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-sm hover:scale-110 z-10"
-                            type="button"
-                          >
-                            <X className="size-2.5" />
-                          </button>
-                        </div>
-                      ))}
+                      ) : null}
+                      <span className="whitespace-pre-wrap">{msg.content}</span>
                     </div>
-                  )}
-                  <div className="relative flex items-end gap-2 rounded-xl border border-border/60 bg-muted/20 p-1.5 shadow-sm focus-within:ring-1 focus-within:ring-ring focus-within:border-primary transition-all">
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      className="hidden"
-                      accept={ACCEPTED_FILES}
-                      onChange={handleUploadFile}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
-                      onClick={() => fileInputRef.current?.click()}
-                      title="Upload file or image"
-                    >
-                      <Paperclip className="size-4" />
-                    </Button>
-                    <Textarea
-                      id="ai-prompt"
-                      placeholder="Ask the AI to generate LaTeX..."
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      className="resize-none text-sm min-h-[36px] max-h-[120px] bg-transparent border-0 focus-visible:ring-0 px-2 py-1.5 shadow-none flex-1"
-                      rows={1}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          void handleGenerate();
-                        }
-                      }}
-                    />
-                    <Button
-                      size="icon"
-                      className="h-8 w-8 shrink-0 rounded-lg"
-                      onClick={() => void handleGenerate()}
-                      disabled={loadingProject || generating || (!prompt.trim() && pendingFiles.length === 0)}
-                    >
-                      {generating ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Send className="size-4" />
-                      )}
-                    </Button>
-                  </div>
-                  <div className="flex justify-end mt-1.5 mr-2">
-                    <span className="text-[10px] text-muted-foreground/60">
-                      Enter to send · Shift+Enter for newline
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className="h-[3px] -my-[1px] cursor-row-resize hover:bg-primary/40 active:bg-primary/60 transition-colors shrink-0 z-10"
-                onMouseDown={handleMouseDownVert}
-              />
-
-              <div className="flex-1 flex flex-col min-h-0 bg-background border-t border-border/50">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/10 shrink-0">
-                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    LaTeX Source
-                  </span>
-                  <span className="text-xs text-muted-foreground font-mono">
-                    {latexCode.split("\n").length} lines · ⌘F to search
-                  </span>
-                </div>
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  {loadingProject ? (
-                    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                      <Loader2 className="mr-2 size-4 animate-spin" />
-                      Loading project...
-                    </div>
-                  ) : (
-                    <CodeEditor value={latexCode} onChange={setLatexCode} />
-                  )}
-                </div>
-              </div>
+                  ),
+                )
+              )}
+              {generating ? (
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" /> Writing
+                </p>
+              ) : null}
+              <div ref={chatEndRef} />
             </div>
 
-            <div
-              className="w-[3px] -ml-[3px] border-r border-border/50 cursor-col-resize hover:bg-primary/40 active:bg-primary/60 transition-colors shrink-0 z-10"
-              onMouseDown={handleMouseDownHoriz}
-            />
-          </>
-        )}
+            <div className="px-3 pt-1 pb-3">
+              {pendingFiles.length > 0 ? (
+                <div className="mb-2 flex gap-2 px-1">
+                  {pendingFiles.map((file, i) => (
+                    <div key={i} className="relative size-14">
+                      <div className="size-full overflow-hidden rounded-sm border border-border bg-sheet">
+                        {file.type.startsWith("image/") ? (
+                          <img
+                            src={URL.createObjectURL(file)}
+                            alt={file.name}
+                            className="size-full object-cover"
+                          />
+                        ) : (
+                          <span className="block p-1 text-xs leading-tight break-all">
+                            {file.name.length > 15
+                              ? `${file.name.slice(0, 12)}...`
+                              : file.name}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() =>
+                          setPendingFiles((prev) =>
+                            prev.filter((_, index) => index !== i),
+                          )
+                        }
+                        className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-foreground text-background"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex items-end gap-1 rounded-lg border border-input bg-sheet p-1.5 transition-colors focus-within:border-foreground">
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  className="hidden"
+                  multiple
+                  accept={ACCEPTED_FILES}
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])];
+                    // So that picking the same file again still counts.
+                    e.target.value = "";
+                    void addFiles(files);
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-9 text-muted-foreground"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Attach an image, PDF or text file"
+                  title="Attach an image, PDF or text file"
+                >
+                  <Paperclip />
+                </Button>
+                <Textarea
+                  id="ai-prompt"
+                  aria-label="Ask the assistant"
+                  placeholder="Ask for a table, a matrix, a proof layout"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onPaste={handlePaste}
+                  className="max-h-[120px] min-h-9 flex-1 resize-none border-0 px-1.5 py-1.5 focus-visible:ring-0 md:text-[0.9375rem]"
+                  rows={1}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleGenerate();
+                    }
+                  }}
+                />
+                <Button
+                  size="icon"
+                  className="size-9"
+                  aria-label="Send"
+                  onClick={() => void handleGenerate()}
+                  disabled={
+                    loadingProject ||
+                    generating ||
+                    (!prompt.trim() && pendingFiles.length === 0)
+                  }
+                >
+                  <ArrowUp />
+                </Button>
+              </div>
+              <p className="mt-1.5 px-1 text-xs text-muted-foreground">
+                {selectedLines
+                  ? `Asking about the ${selectedLines === 1 ? "line" : `${selectedLines} lines`} you selected. `
+                  : ""}
+                Your document is sent to Groq’s AI with each message.
+              </p>
+            </div>
+          </section>
+
+          <div
+            className="z-10 -my-1 hidden h-2 shrink-0 cursor-row-resize transition-colors hover:bg-pen/50 active:bg-pen md:block"
+            onMouseDown={handleMouseDownVert}
+          />
+
+          <section
+            aria-label="LaTeX source"
+            className="flex min-h-0 flex-1 flex-col border-t border-border bg-sheet"
+          >
+            <div className="flex shrink-0 items-center justify-between py-1.5 pr-2 pl-4 text-sm text-muted-foreground">
+              <span>
+                {latexCode.split("\n").length}{" "}
+                {latexCode.includes("\n") ? "lines" : "line"}
+              </span>
+              <button
+                onClick={handleCopy}
+                className="rounded-md px-2.5 py-1 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {copied ? "Copied" : "Copy source"}
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {loadingProject ? (
+                <p className="flex items-center gap-2 px-4 text-sm text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" /> Opening your
+                  document
+                </p>
+              ) : (
+                <CodeEditor
+                  ref={editorRef}
+                  value={latexCode}
+                  onChange={setLatexCode}
+                  onSelect={setSelection}
+                />
+              )}
+            </div>
+          </section>
+        </div>
+
+        {showLeftPanel ? (
+          <div
+            className="z-10 -mx-1 hidden w-2 shrink-0 cursor-col-resize transition-colors hover:bg-pen/50 active:bg-pen md:block"
+            onMouseDown={handleMouseDownHoriz}
+          />
+        ) : null}
 
         <div
-          className="flex flex-col min-w-0"
-          style={{ width: showLeftPanel ? `${(1 - splitRatio) * 100}%` : "100%" }}
+          className={`min-w-0 flex-1 flex-col bg-desk md:flex ${
+            mobilePane === "page" ? "flex" : "hidden"
+          }`}
         >
-          <div className="flex items-center px-4 py-2 border-b border-border/50 bg-muted/10 shrink-0">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              {previewMode === "pdf" ? "PDF Preview" : "Live Preview"}
-            </span>
-          </div>
+          {problem ? (
+            <ProblemBar
+              problem={problem}
+              stale={Boolean(pdf)}
+              onShow={handleShowLine}
+              onAddPackage={
+                missingPackage
+                  ? () => editorRef.current?.edit(missingPackage)
+                  : undefined
+              }
+            />
+          ) : null}
+          {offline ? (
+            <div
+              role="alert"
+              className="flex items-center gap-4 border-b border-border bg-sheet px-4 py-2.5 text-sm"
+            >
+              <p className="flex-1">
+                Couldn’t load LaTeX. Check your connection. Your writing is
+                still being saved.
+              </p>
+              <Button size="sm" onClick={() => void compile()}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
           <div
-            className={`flex-1 overflow-auto ${
-              previewMode === "pdf" ? "bg-[#595959] p-8" : "p-6 sm:p-8"
-            }`}
+            ref={previewPaneRef}
+            aria-label="Page"
+            aria-busy={busy}
+            className="grain min-h-0 flex-1 overflow-auto p-4 sm:p-8"
           >
-            {previewMode === "pdf" ? (
-              <div className="w-full mx-auto md:max-w-none flex justify-center">
-                <PaginatedPDF content={latexCode} previewRef={previewRef} zoom={pdfZoom} />
-              </div>
-            ) : (
-              <div className="max-w-2xl mx-auto" ref={previewRef}>
-                <LatexRenderer content={latexCode} />
-              </div>
-            )}
+            <div className="w-max min-w-full">
+              {pdf ? (
+                <PdfView
+                  data={pdf}
+                  zoom={pdfZoom}
+                  onPageWidth={setPageWidth}
+                  onFirstPage={keepThumbnail}
+                />
+              ) : (
+                <div
+                  className="mx-auto bg-white p-[8%] text-muted-foreground shadow-lifted"
+                  style={{
+                    width: DEFAULT_PAGE_WIDTH * pdfZoom,
+                    aspectRatio: "8.5 / 11",
+                  }}
+                >
+                  {loadingProject || problem || offline ? null : isBlank(
+                      latexCode,
+                    ) ? (
+                    <p>This page is blank. Type some LaTeX to fill it.</p>
+                  ) : (
+                    <p className="flex items-start gap-2">
+                      <Loader2 className="mt-1 size-4 shrink-0 animate-spin" />
+                      Setting up LaTeX. The first time can take a little while.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { AiError, generateLatexReply, type ChatTurn } from "@/lib/ai";
+import { toOpenDocument, type OpenDocument } from "@/lib/assistant/context";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import { readJson } from "@/lib/read-json";
 import { getDb } from "@/lib/db";
@@ -12,7 +13,8 @@ import {
 } from "@/lib/db/schema";
 import { getOwnedProject, listMessages, toMessage } from "@/lib/projects";
 import { MAX_ATTACHMENTS } from "@/lib/uploads";
-import { countAiRequestsThisMonth, MONTHLY_AI_LIMIT } from "@/lib/usage";
+import { MONTHLY_AI_LIMIT } from "@/lib/limits";
+import { countAiRequestsThisMonth } from "@/lib/usage";
 
 type Context = RouteContext<"/api/projects/[id]/messages">;
 
@@ -37,7 +39,8 @@ async function askAi(
   threadId: string,
   userMessageId: string,
   content: string,
-  assets: (typeof projectAssets.$inferSelect)[]
+  assets: (typeof projectAssets.$inferSelect)[],
+  document: OpenDocument | null
 ) {
   const bucket = getCloudflareContext().env.ASSETS_BUCKET;
 
@@ -78,7 +81,7 @@ async function askAi(
       content: message.content,
     })
   );
-  return generateLatexReply(history, prompt, images);
+  return generateLatexReply({ history, prompt, images, document });
 }
 
 export async function POST(request: Request, context: Context) {
@@ -157,9 +160,17 @@ export async function POST(request: Request, context: Context) {
     })
     .returning();
 
+  const document = toOpenDocument(body?.document);
   let reply: string;
+  let cutOff: boolean;
   try {
-    reply = await askAi(threadId, userMessage.id, content, assets);
+    ({ reply, cutOff } = await askAi(
+      threadId,
+      userMessage.id,
+      content,
+      assets,
+      document
+    ));
   } catch (err) {
     console.error("AI reply failed:", err);
     // Undo the message, so a failed request doesn't use up the user's limit.
@@ -175,6 +186,11 @@ export async function POST(request: Request, context: Context) {
     );
   }
 
+  // What the reply's code should replace. Not kept when the code is cut off,
+  // because that would lose the rest of the selection.
+  const replaces =
+    document && !cutOff ? document.source.slice(document.from, document.to) : "";
+
   const timestamp = new Date().toISOString();
   const [[assistantMessage]] = await db.batch([
     db
@@ -185,7 +201,10 @@ export async function POST(request: Request, context: Context) {
         userId: user.id,
         role: "assistant",
         content: reply,
-        metadata: { generatedFromMessageId: userMessage.id },
+        metadata: {
+          generatedFromMessageId: userMessage.id,
+          ...(replaces.trim() && { replaces }),
+        },
       })
       .returning(),
     db
