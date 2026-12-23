@@ -49,8 +49,36 @@ interface ChatMessage {
   };
 }
 
+// Text, lists, headings or math that already has its own delimiters.
+const HAS_TEXT_OR_DELIMITERS =
+  /\$|\\[[(]|\\(?:(?:sub)*section|paragraph|text(?:bf|it|tt)|emph|underline|item|noindent|maketitle)\b|\\begin\{(?!(?:[pbBvV]?matrix|cases|array|aligned|gathered|split)\})|(?:^|\s)[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){2}/;
+
+/** Bare math like `x^2 + 1` only renders inside $$. */
+const toRenderable = (code: string) =>
+  HAS_TEXT_OR_DELIMITERS.test(code) ? code : `$$\n${code}\n$$`;
+
+/** Shows `code` and **bold** in the AI's plain-text sentences. */
+function FormattedText({ text }: { text: string }) {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((part, i) => {
+    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    return part;
+  });
+}
+
 function SnippetBox({ code }: { code: string }) {
-  const [view, setView] = useState<"code" | "render">("code");
+  const [view, setView] = useState<"code" | "render">("render");
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -64,16 +92,6 @@ function SnippetBox({ code }: { code: string }) {
       <div className="flex items-center justify-between px-2 py-1.5 bg-muted/40 border-b border-border/50">
         <div className="flex items-center gap-1 p-0.5 bg-muted/50 rounded-md border border-border/50">
           <button
-            onClick={() => setView("code")}
-            className={`text-xs font-medium flex items-center gap-1.5 px-2 py-1 rounded-sm transition-colors ${
-              view === "code"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Code2 className="size-3.5" /> Code
-          </button>
-          <button
             onClick={() => setView("render")}
             className={`text-xs font-medium flex items-center gap-1.5 px-2 py-1 rounded-sm transition-colors ${
               view === "render"
@@ -82,6 +100,16 @@ function SnippetBox({ code }: { code: string }) {
             }`}
           >
             <Play className="size-3.5" /> Rendered
+          </button>
+          <button
+            onClick={() => setView("code")}
+            className={`text-xs font-medium flex items-center gap-1.5 px-2 py-1 rounded-sm transition-colors ${
+              view === "code"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Code2 className="size-3.5" /> Code
           </button>
         </div>
         <div className="flex items-center gap-1">
@@ -106,16 +134,8 @@ function SnippetBox({ code }: { code: string }) {
             {code}
           </pre>
         ) : (
-          <div className="text-foreground w-full flex justify-center py-2 pointer-events-none">
-            <LatexRenderer
-              content={
-                code.trim().startsWith("\\begin") ||
-                code.includes("$$") ||
-                code.includes("\\[")
-                  ? code
-                  : `$$\n${code}\n$$`
-              }
-            />
+          <div className="text-foreground w-full py-1">
+            <LatexRenderer content={toRenderable(code)} />
           </div>
         )}
       </div>
@@ -649,7 +669,7 @@ export default function EditorPage() {
           key={index}
           className="whitespace-pre-wrap font-sans block mb-1.5"
         >
-          {part}
+          <FormattedText text={part.trim()} />
         </span>
       );
     });
