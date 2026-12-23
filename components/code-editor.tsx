@@ -2,11 +2,37 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { EditorState } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, rectangularSelection } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
-import { autocompletion, closeBrackets, closeBracketsKeymap, CompletionContext } from "@codemirror/autocomplete";
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  drawSelection,
+  rectangularSelection,
+} from "@codemirror/view";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
+import {
+  searchKeymap,
+  highlightSelectionMatches,
+  openSearchPanel,
+} from "@codemirror/search";
+import {
+  autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+  CompletionContext,
+} from "@codemirror/autocomplete";
+import {
+  HighlightStyle,
+  StreamLanguage,
+  syntaxHighlighting,
+} from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 
@@ -14,7 +40,7 @@ function latexCompletions(context: CompletionContext) {
   const word = context.matchBefore(/\\[a-zA-Z]*/);
   if (!word) return null;
   if (word.from === word.to && !context.explicit) return null;
-  
+
   return {
     from: word.from,
     options: [
@@ -25,16 +51,24 @@ function latexCompletions(context: CompletionContext) {
       { label: "\\pi", type: "variable", info: "Greek letter pi" },
       { label: "\\sum", type: "keyword", info: "Summation symbol" },
       { label: "\\int", type: "keyword", info: "Integral symbol" },
-      { label: "\\frac{}{}", type: "function", info: "Fraction \\frac{num}{den}" },
+      {
+        label: "\\frac{}{}",
+        type: "function",
+        info: "Fraction \\frac{num}{den}",
+      },
       { label: "\\begin{document}", type: "keyword", info: "Starts document" },
-      { label: "\\begin{equation}", type: "keyword", info: "Math equation block" },
+      {
+        label: "\\begin{equation}",
+        type: "keyword",
+        info: "Math equation block",
+      },
       { label: "\\item", type: "keyword", info: "List item" },
       { label: "\\section{}", type: "function", info: "Section header" },
       { label: "\\subsection{}", type: "function", info: "Subsection header" },
       { label: "\\textbf{}", type: "function", info: "Bold text" },
       { label: "\\textit{}", type: "function", info: "Italic text" },
-      { label: "\\underline{}", type: "function", info: "Underline text" }
-    ]
+      { label: "\\underline{}", type: "function", info: "Underline text" },
+    ],
   };
 }
 
@@ -43,82 +77,87 @@ interface CodeEditorProps {
   onChange: (value: string) => void;
 }
 
-// White ink on a black sheet, like the demo on the landing page.
-const inkTheme = EditorView.theme(
-  {
-    "&": {
-      backgroundColor: "transparent",
-      color: "oklch(0.96 0.003 260)",
-      fontSize: "14px",
-      height: "100%",
-    },
-    ".cm-content": {
-      padding: "12px 0",
-      lineHeight: "1.7",
-      caretColor: "white",
-    },
-    ".cm-cursor, .cm-dropCursor": {
-      borderLeftColor: "white",
-      borderLeftWidth: "2px",
-    },
-    ".cm-gutters": {
-      backgroundColor: "transparent",
-      color: "oklch(0.6 0.01 260)",
-      border: "none",
-      paddingLeft: "8px",
-    },
-    ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 10px 0 4px",
-      minWidth: "32px",
-    },
-    ".cm-activeLine": { backgroundColor: "oklch(1 0 0 / 5%)" },
-    ".cm-activeLineGutter": {
-      backgroundColor: "transparent",
-      color: "white",
-    },
-    ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-      backgroundColor: "oklch(0.51 0.19 27 / 55%) !important",
-    },
-    ".cm-selectionMatch": { backgroundColor: "oklch(1 0 0 / 14%)" },
-    ".cm-searchMatch": {
-      backgroundColor: "oklch(0.8 0.15 80 / 30%)",
-      outline: "1px solid oklch(0.8 0.15 80 / 50%)",
-    },
-    ".cm-searchMatch.cm-searchMatch-selected": {
-      backgroundColor: "oklch(0.8 0.15 80 / 50%)",
-    },
-    ".cm-panels": {
-      backgroundColor: "oklch(0.27 0.008 260)",
-      color: "white",
-      border: "none",
-    },
-    ".cm-panel input, .cm-panel button": {
-      color: "white",
-      background: "oklch(0.2 0.008 260)",
-      border: "1px solid oklch(1 0 0 / 25%)",
-      borderRadius: "6px",
-      padding: "4px 8px",
-      fontSize: "13px",
-    },
-    ".cm-tooltip": {
-      backgroundColor: "oklch(0.27 0.008 260)",
-      color: "white",
-      border: "1px solid oklch(1 0 0 / 20%)",
-      borderRadius: "6px",
-    },
-    ".cm-tooltip-autocomplete ul li[aria-selected]": {
-      backgroundColor: "oklch(0.51 0.19 27)",
-    },
-    ".cm-scroller": {
-      overflow: "auto",
-      fontFamily: "var(--font-geist-mono), ui-monospace, monospace",
-    },
+// Ink on paper, like the rest of the app. Commands are in red pen, and maths
+// and environment names in blue.
+const paperTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "transparent",
+    color: "var(--foreground)",
+    fontSize: "14px",
+    height: "100%",
   },
-  { dark: true }
-);
+  ".cm-content": {
+    padding: "4px 16px 24px 0",
+    lineHeight: "1.75",
+    caretColor: "var(--pen)",
+  },
+  ".cm-line": { paddingLeft: "14px" },
+  ".cm-cursor, .cm-dropCursor": {
+    borderLeftColor: "var(--pen)",
+    borderLeftWidth: "2px",
+  },
+  ".cm-gutters": {
+    backgroundColor: "transparent",
+    color: "var(--muted-foreground)",
+    border: "none",
+  },
+  ".cm-lineNumbers .cm-gutterElement": {
+    padding: "0 6px 0 0",
+    minWidth: "40px",
+    fontSize: "12px",
+    // The height of a line of source, so the numbers line up with it.
+    lineHeight: "24.5px",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "color-mix(in oklab, var(--foreground) 4%, transparent)",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "transparent",
+    color: "var(--foreground)",
+  },
+  "& .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
+    {
+      backgroundColor: "color-mix(in oklab, var(--pen) 18%, transparent)",
+    },
+  ".cm-selectionMatch": {
+    backgroundColor: "color-mix(in oklab, var(--foreground) 10%, transparent)",
+  },
+  ".cm-searchMatch": { backgroundColor: "oklch(0.9 0.12 95)" },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "oklch(0.83 0.15 85)",
+  },
+  ".cm-panels": {
+    backgroundColor: "var(--desk)",
+    color: "var(--foreground)",
+  },
+  ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--border)" },
+  ".cm-panel input, .cm-panel button": {
+    color: "var(--foreground)",
+    background: "var(--sheet)",
+    border: "1px solid var(--input)",
+    borderRadius: "6px",
+    padding: "4px 8px",
+    fontSize: "13px",
+  },
+  ".cm-tooltip": {
+    backgroundColor: "var(--sheet)",
+    color: "var(--foreground)",
+    border: "1px solid var(--border)",
+    borderRadius: "6px",
+    boxShadow: "var(--shadow-sheet)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete ul li[aria-selected]": {
+    backgroundColor: "var(--desk)",
+    color: "var(--foreground)",
+  },
+  ".cm-scroller": {
+    overflow: "auto",
+    fontFamily: "var(--font-geist-mono), ui-monospace, monospace",
+  },
+});
 
-const inkHighlighting = HighlightStyle.define([
-  { tag: [tags.tagName, tags.keyword], color: "oklch(0.78 0.12 27)" },
+const penHighlighting = HighlightStyle.define([
+  { tag: [tags.tagName, tags.keyword], color: "var(--pen)" },
   {
     tag: [
       tags.atom,
@@ -126,10 +165,10 @@ const inkHighlighting = HighlightStyle.define([
       tags.special(tags.variableName),
       tags.standard(tags.variableName),
     ],
-    color: "oklch(0.84 0.08 220)",
+    color: "oklch(0.44 0.12 255)",
   },
-  { tag: tags.bracket, color: "oklch(0.72 0.01 260)" },
-  { tag: tags.comment, color: "oklch(0.64 0.01 260)", fontStyle: "italic" },
+  { tag: tags.bracket, color: "var(--muted-foreground)" },
+  { tag: tags.comment, color: "var(--muted-foreground)", fontStyle: "italic" },
 ]);
 
 export default function CodeEditor({ value, onChange }: CodeEditorProps) {
@@ -163,8 +202,8 @@ export default function CodeEditor({ value, onChange }: CodeEditorProps) {
         closeBrackets(),
         autocompletion({ override: [latexCompletions] }),
         StreamLanguage.define(stex),
-        syntaxHighlighting(inkHighlighting),
-        inkTheme,
+        syntaxHighlighting(penHighlighting),
+        paperTheme,
         keymap.of([
           ...closeBracketsKeymap,
           ...defaultKeymap,

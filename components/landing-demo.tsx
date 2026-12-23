@@ -55,10 +55,10 @@ export function LandingDemo() {
       ref={ref}
       className="grid overflow-hidden rounded-md shadow-lifted ring-1 ring-foreground/15 md:grid-cols-2"
     >
-      <div className="flex flex-col bg-foreground text-background">
+      <div className="flex flex-col border-b border-border bg-background md:border-r md:border-b-0">
         <label
           htmlFor="demo-source"
-          className="px-5 pt-4 text-sm text-background/70 sm:px-6"
+          className="px-5 pt-4 text-sm text-muted-foreground sm:px-6"
         >
           Edit this. The page updates as you type.
         </label>

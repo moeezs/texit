@@ -1061,23 +1061,23 @@ export default function EditorPage() {
 
           <section
             aria-label="LaTeX source"
-            className="flex min-h-0 flex-1 flex-col bg-foreground text-background"
+            className="flex min-h-0 flex-1 flex-col border-t border-border bg-sheet"
           >
-            <div className="flex shrink-0 items-center justify-between py-1.5 pr-2 pl-4 text-sm text-background/70">
+            <div className="flex shrink-0 items-center justify-between py-1.5 pr-2 pl-4 text-sm text-muted-foreground">
               <span>
                 {latexCode.split("\n").length}{" "}
                 {latexCode.includes("\n") ? "lines" : "line"}
               </span>
               <button
                 onClick={handleCopy}
-                className="rounded-md px-2.5 py-1 outline-none hover:bg-background/15 hover:text-background focus-visible:ring-2 focus-visible:ring-background"
+                className="rounded-md px-2.5 py-1 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {copied ? "Copied" : "Copy source"}
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
               {loadingProject ? (
-                <p className="flex items-center gap-2 px-4 text-sm text-background/70">
+                <p className="flex items-center gap-2 px-4 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" /> Opening your
                   document
                 </p>
