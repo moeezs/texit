@@ -1,9 +1,7 @@
 export type ReplyPart =
   | { type: "text"; text: string }
-  /** `find` is the source in the document that `code` should replace. */
   | { type: "code"; code: string; find?: string };
 
-/** Splits a reply into sentences and LaTeX. */
 export function parseReply(content: string): ReplyPart[] {
   const parts: ReplyPart[] = [];
   let find: string | undefined;
@@ -27,11 +25,9 @@ export function parseReply(content: string): ReplyPart[] {
   return parts;
 }
 
-// Text, lists, headings or maths that already has its own delimiters.
 const HAS_TEXT_OR_DELIMITERS =
   /\$|\\[[(]|\\(?:(?:sub)*section|paragraph|text(?:bf|it|tt)|emph|underline|item|noindent|maketitle|(?:re)?newcommand|label|ref|cite)\b|\\begin\{(?!(?:[pbBvV]?matrix|cases|array|aligned|gathered|split)\})|(?:^|\s)[A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){2}/;
 
-/** Bare maths like `x^2 + 1` only renders inside $$. */
 export const withDelimiters = (code: string) =>
   HAS_TEXT_OR_DELIMITERS.test(code) ? code : `$$\n${code}\n$$`;
 
@@ -42,7 +38,6 @@ export interface Edit {
   text: string;
 }
 
-/** Where `find` is, ignoring differences in spacing. Null unless it's unique. */
 function locate(source: string, find: string) {
   const pattern = find
     .trim()
@@ -67,7 +62,6 @@ export function markReplacements(reply: string, source: string) {
     (match, code: string, between: string) =>
       locate(source, code) ? `\`\`\`find\n${code}\n\`\`\`${between}` : match,
   );
-  // Labels such as "Replace this:" make no sense once the find block is hidden.
   return marked.includes("```find\n")
     ? marked.replace(
         /^[*_#\s]*(?:find|replace|replacement|original|current|old|new|before|after)\b[^\n`]{0,60}:[*_ ]*\n+(?=```)/gim,
@@ -88,10 +82,6 @@ function isInMaths(source: string, pos: number) {
   return (paragraph.match(/\$\$|\$/g) ?? []).length % 2 === 1;
 }
 
-/**
- * Works out how to put a snippet into the document: over the text it's meant
- * to replace, over the selection, or at the cursor. Null if it can't be done.
- */
 export function planEdit(
   source: string,
   selection: { from: number; to: number },
@@ -117,7 +107,6 @@ export function planEdit(
   }
   if (isSelected) return { kind: "selection", from, to, text: code };
 
-  // Only the body of a document is printed, so keep the snippet inside it.
   const begin = source.indexOf("\\begin{document}");
   const bodyStart = begin < 0 ? 0 : begin + "\\begin{document}".length;
   const end = source.indexOf("\\end{document}", bodyStart);
@@ -132,7 +121,6 @@ export function planEdit(
     return { kind: "insert", from: pos, to: pos, text };
   }
 
-  // Give it lines of its own, after the one the cursor is on.
   if (inBody) {
     const lineEnd = source.indexOf("\n", pos);
     pos = Math.min(bodyEnd, lineEnd < 0 ? source.length : lineEnd);

@@ -21,7 +21,6 @@ const TOKENS_PER_IMAGE = 2048;
 const TEXT_INPUT_TOKENS = 3700;
 const VISION_INPUT_TOKENS = 6400;
 
-// How much of the document to send. The rest is for the chat so far.
 const MAX_DOCUMENT_CHARS = 7000;
 const MAX_DOCUMENT_CHARS_WITH_IMAGES = 3000;
 const MIN_DOCUMENT_CHARS = 300;

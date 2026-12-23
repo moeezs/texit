@@ -31,7 +31,6 @@ interface Style {
 
 const PLAIN: Style = {};
 
-/** Commands that style their argument, e.g. \textbf{...}. */
 const STYLE_COMMANDS: Record<string, Style> = {
   textbf: { bold: true },
   textit: { italic: true },
@@ -49,7 +48,6 @@ const STYLE_COMMANDS: Record<string, Style> = {
   textsubscript: { raised: "sub" },
 };
 
-/** Commands that style the rest of their group, e.g. {\bfseries ...}. */
 const STYLE_SWITCHES: Record<string, Style> = {
   bf: { bold: true },
   bfseries: { bold: true },
@@ -79,7 +77,6 @@ const HEADINGS: Record<string, string> = {
   subsubsection: "h4",
 };
 
-/** Commands with a starred form that behaves the same, or nearly so. */
 const STARRABLE = new Set([
   ...Object.keys(HEADINGS),
   ..."paragraph subparagraph hspace vspace newcommand renewcommand providecommand DeclareMathOperator newtheorem caption cite citep citet ref url".split(
@@ -87,7 +84,6 @@ const STARRABLE = new Set([
   ),
 ]);
 
-/** Display maths that LaTeX numbers, unless its name ends in *. */
 const NUMBERED_MATHS = new Set([
   "equation",
   "align",
@@ -98,14 +94,12 @@ const NUMBERED_MATHS = new Set([
   "alignat",
 ]);
 
-/** Maths that people sometimes leave outside $$. */
 const BARE_MATHS = new Set(
   "matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases dcases rcases array darray aligned alignedat gathered split CD".split(
     " ",
   ),
 );
 
-/** Environments drawn as their contents, with how many arguments to skip. */
 const WRAPPERS: Record<string, { args: number; className?: string }> = {
   quote: { args: 0, className: "latex-quote" },
   quotation: { args: 0, className: "latex-quote" },
@@ -139,19 +133,15 @@ const TABLE_RULE =
 // private characters can't be typed into a document; see `document`.
 const LINK = /\uE000(\w+)\uE001([^\uE000-\uE002]*)\uE001([^\uE002]*)\uE002/g;
 
-/** A piece of a paragraph. */
 type Run = { html: string; style: Style } | "break" | "fill";
 
-/** One stretch of source being turned into paragraphs. */
 interface Frame extends Cursor {
   blocks: string[];
   runs: Run[];
-  /** The styles to go back to when a { group } closes. */
   groups: Style[];
 }
 
 interface Target {
-  /** TeX, such as "2.1". */
   number: string;
   kind: string;
 }
@@ -185,7 +175,6 @@ const KATEX_OPTIONS = {
 const mathsCache = new Map<string, string | null>();
 const MATHS_CACHE_SIZE = 3_000;
 
-/** Null when `strict` and KaTeX can't read it. */
 function typesetMaths(tex: string, display: boolean, strict = false) {
   const key = `${display}${strict}${tex}`;
   let html = mathsCache.get(key);
@@ -206,7 +195,6 @@ function typesetMaths(tex: string, display: boolean, strict = false) {
   return html;
 }
 
-/** Source we couldn't use, shown in red where it was written. */
 const problem = (source: string, reason: string) =>
   `<span class="latex-error" title="${escapeHtml(reason)}">${escapeHtml(source)}</span>`;
 
@@ -220,7 +208,6 @@ const EM_PER_UNIT: Record<string, number> = {
   "\\baselineskip": 1.2,
 };
 
-/** A TeX length as CSS. In em, so it scales with the page. */
 function cssLength(tex: string): string | undefined {
   const match = tex
     .trim()
@@ -299,7 +286,6 @@ function runsHtml(runs: Run[]) {
   }
   let html = "";
   lines.forEach((parts, i) => {
-    // \hfill pushes what surrounds it to the two edges.
     const isRow = parts.length > 1;
     if (isRow) {
       const cells = parts.map((part) => `<span>${part}</span>`).join("");
@@ -320,7 +306,6 @@ class Renderer {
   private colors = new Map<string, string>();
 
   private counters = new Map<string, number>();
-  /** Counters that restart with another, and carry its number: 2.1 */
   private within = new Map([
     ["section", "chapter"],
     ["subsection", "section"],
@@ -335,7 +320,6 @@ class Renderer {
   >();
   private newTheoremsUpright = false;
 
-  /** What a \label here would name. */
   private target: Target = { number: "", kind: "" };
   private labels = new Map<string, Target>();
   private citations = new Map<string, string>();
@@ -352,7 +336,6 @@ class Renderer {
     const begin = src.indexOf("\\begin{document}");
     let body = src;
     if (begin >= 0) {
-      // The preamble prints nothing, but it can define things.
       this.read(src.slice(0, begin));
       body = src.slice(begin + "\\begin{document}".length);
     }
@@ -367,8 +350,6 @@ class Renderer {
     return this.fillLinks(this.fillLinks(html));
   }
 
-  // ----- Running over source -----
-
   private read(src: string, lead?: string): Frame {
     const outer = this.frame;
     const style = this.style;
@@ -381,14 +362,12 @@ class Renderer {
     return frame;
   }
 
-  /** Paragraphs and other blocks. `lead` starts the first paragraph. */
   private blocks(src: string, lead?: string): string {
     const frame = this.read(src, lead);
     this.endParagraph(frame);
     return frame.blocks.join("");
   }
 
-  /** Text for the middle of a line, such as a table cell. */
   private inline(src: string, style = this.style): string {
     const outer = this.style;
     this.style = style;
@@ -461,7 +440,6 @@ class Renderer {
     this.frame.blocks.push(html);
   }
 
-  /** Styles the next argument, which is then read like any other text. */
   private styleArgument(frame: Frame, change: Style) {
     const style = change === PLAIN ? PLAIN : { ...this.style, ...change };
     skipSpace(frame);
@@ -472,8 +450,6 @@ class Renderer {
       this.print(this.inline(readArg(frame), style));
     }
   }
-
-  // ----- Maths -----
 
   private maths(tex: string, display: boolean) {
     const expanded = this.macros
@@ -550,7 +526,6 @@ class Renderer {
       return aligned + suffix;
     });
 
-    // KaTeX has no multline, eqnarray or flalign, but these come close.
     const env =
       base === "multline"
         ? "gather*"
@@ -561,8 +536,6 @@ class Renderer {
       `\\begin{${env}}${columns}${numbered.join("\\\\")}\\end{${env}}`,
     );
   }
-
-  // ----- Counters and references -----
 
   private countUp(counter: string) {
     this.setCounter(counter, (this.counters.get(counter) ?? 0) + 1);
@@ -575,7 +548,6 @@ class Renderer {
     }
   }
 
-  /** The number as printed, honouring \renewcommand{\thesection}{...}. */
   private numberOf(counter: string): string {
     const custom = this.macros.get(`the${counter}`);
     if (custom) return this.fillCounters(custom.body);
@@ -592,7 +564,6 @@ class Renderer {
     return formatCounter(lettered ? "Alph" : "arabic", n);
   }
 
-  /** Replaces \alph{enumi} and \thesection with their values. */
   private fillCounters(tex: string): string {
     return tex
       .replace(
@@ -637,8 +608,6 @@ class Renderer {
       return kind ? `${kind}&nbsp;${shown}` : shown;
     });
   }
-
-  // ----- Commands -----
 
   private command(frame: Frame) {
     const verb = take(frame, /\\verb\*?([^a-zA-Z\s*])([^\n]*?)\1/y);
@@ -751,7 +720,6 @@ class Renderer {
     );
   }
 
-  /** Commands that define something and print nothing. */
   private define(frame: Frame, name: string, starred: boolean): boolean {
     switch (name) {
       case "newcommand":
@@ -859,7 +827,6 @@ class Renderer {
 
   private otherCommand(frame: Frame, name: string) {
     switch (name) {
-      // These only group text, which is read as usual.
       case "mbox":
       case "hbox":
       case "text":
@@ -1037,7 +1004,6 @@ class Renderer {
       return this.print(this.inline(this.numberOf(counter)));
     }
 
-    // Symbols such as \rightarrow are often typed without their dollar signs.
     this.print(
       typesetMaths(`\\${name}`, false, true) ??
         problem(`\\${name}`, "TeXit doesn’t know this command"),
@@ -1154,8 +1120,6 @@ class Renderer {
     );
   }
 
-  // ----- Environments -----
-
   private environment(frame: Frame) {
     const name = readArg(frame).trim();
     const start = frame.pos;
@@ -1175,7 +1139,6 @@ class Renderer {
       this.print(
         problem(`\\begin{${name}}`, `There is no \\end{${name}} for this`),
       );
-      // Unfinished maths can't be typeset, but other text can carry on.
       if (isMaths) {
         const blank = frame.src.slice(start).search(/\n[ \t]*\n/);
         frame.pos = blank < 0 ? frame.src.length : start + blank;
@@ -1195,7 +1158,6 @@ class Renderer {
       return;
     }
 
-    // After an environment, \label names what it named before.
     const target = this.target;
     const style = this.style;
     if (isVerbatim) this.verbatim(name, inner);
@@ -1381,7 +1343,6 @@ class Renderer {
       } else if (key.trim() === "start") {
         this.setCounter(counter, (Number(value) || 1) - 1);
       } else if (isEnum && !value) {
-        // The short form, such as [(a)] or [1.]
         const formats: Record<string, string> = {
           "1": "arabic",
           a: "alph",
@@ -1397,7 +1358,6 @@ class Renderer {
       }
     }
     label = custom ?? label;
-    // \setcounter and spacing can come before the first item.
     this.read(before);
 
     if (isEnum) this.enumDepth++;
@@ -1494,7 +1454,6 @@ class Renderer {
       "\\\\",
     ).entries()) {
       const row = { src: part, pos: 0 };
-      // Spacing after a line break, as in \\[4pt]
       if (i > 0) take(row, /\*?\s*\[[^\]]*\]/y);
       const rules = [];
       for (let m = take(row, TABLE_RULE); m; m = take(row, TABLE_RULE)) {
@@ -1510,7 +1469,6 @@ class Renderer {
       rows.push({ cells: rest.trim() ? splitTopLevel(rest, "&") : [], rules });
     }
 
-    // Rules after the last row belong under it.
     const after = rows[rows.length - 1].cells.length ? [] : rows.pop()!.rules;
     const covered: number[] = [];
     let html = "";
@@ -1537,7 +1495,6 @@ class Renderer {
           text.src = readArg(text);
           text.pos = 0;
         }
-        // The cell above reaches down into this one.
         if (covered[c] > r && !text.src.trim()) {
           c += colSpan;
           continue;
@@ -1576,7 +1533,6 @@ class Renderer {
   }
 }
 
-/** Turns LaTeX source into HTML. Safe to show even if the source isn't trusted. */
 export function renderLatex(source: string): string {
   try {
     return new Renderer().document(source);

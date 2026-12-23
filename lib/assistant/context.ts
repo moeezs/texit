@@ -1,15 +1,12 @@
-/** The document in the editor. `from` and `to` are the cursor or selection. */
 export interface OpenDocument {
   source: string;
   from: number;
   to: number;
-  /** What LaTeX says is wrong with it. */
   problem?: string;
 }
 
 const MAX_PROBLEM_CHARS = 300;
 
-/** Reads an OpenDocument from a request, or null if there isn't a valid one. */
 export function toOpenDocument(value: unknown): OpenDocument | null {
   const { source, from, to, problem } = (value ?? {}) as Record<string, unknown>;
   if (typeof source !== "string" || !source.trim()) return null;
@@ -24,11 +21,9 @@ export function toOpenDocument(value: unknown): OpenDocument | null {
   };
 }
 
-/** The part of the document to show the AI: whole lines around the cursor. */
 function excerptOf({ source, from, to }: OpenDocument, maxChars: number) {
   if (source.length <= maxChars) return { start: 0, end: source.length };
   const spare = Math.max(0, maxChars - (to - from));
-  // Whatever one side doesn't need goes to the other.
   const before = Math.min(
     from,
     Math.max(spare / 2, spare - (source.length - to)),
@@ -46,7 +41,6 @@ function excerptOf({ source, from, to }: OpenDocument, maxChars: number) {
   return { start, end };
 }
 
-/** Describes the document to the AI, marking the selection or the cursor. */
 export function describeDocument(doc: OpenDocument, maxChars: number) {
   const { source, from, to, problem } = doc;
   const { start, end } = excerptOf(doc, maxChars);

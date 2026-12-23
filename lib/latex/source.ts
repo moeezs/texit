@@ -1,6 +1,3 @@
-/** Helpers that read LaTeX source without knowing what it means. */
-
-/** A place in some source. Reading moves it forward. */
 export interface Cursor {
   src: string;
   pos: number;
@@ -8,7 +5,6 @@ export interface Cursor {
 
 export interface Macro {
   args: number;
-  /** Set when the first argument is optional. */
   fallback?: string;
   body: string;
 }
@@ -24,7 +20,6 @@ export const stripComments = (src: string) =>
     match[0] === "%" || env === "comment" ? "" : match,
   );
 
-/** Matches a sticky pattern at the cursor and moves past it. */
 export function take(cursor: Cursor, pattern: RegExp) {
   pattern.lastIndex = cursor.pos;
   const match = pattern.exec(cursor.src);
@@ -36,7 +31,6 @@ export function take(cursor: Cursor, pattern: RegExp) {
 export const skipSpace = (cursor: Cursor) =>
   take(cursor, /[ \t]*(?:\n(?![ \t]*\n)[ \t]*)?/y);
 
-/** The index of the bracket closing the one at `open`, or -1. */
 function closing(src: string, open: number) {
   const close = src[open] === "{" ? "}" : "]";
   let depth = 0;
@@ -49,7 +43,6 @@ function closing(src: string, open: number) {
   return -1;
 }
 
-/** A required argument: {a group}, \command or a single character. */
 export function readArg(cursor: Cursor): string {
   skipSpace(cursor);
   if (cursor.src[cursor.pos] === "{") {
@@ -61,7 +54,6 @@ export function readArg(cursor: Cursor): string {
   return take(cursor, /\\[a-zA-Z]+|\\?[^\s}]/y)?.[0] ?? "";
 }
 
-/** An [optional] argument, or undefined when there isn't one. */
 export function readOption(cursor: Cursor): string | undefined {
   const start = cursor.pos;
   skipSpace(cursor);
@@ -76,10 +68,6 @@ export function readOption(cursor: Cursor): string | undefined {
   return option;
 }
 
-/**
- * Splits at a separator, but not inside braces, inside nested environments or
- * at an escaped character such as \&.
- */
 export function splitTopLevel(src: string, separator: string): string[] {
   const parts: string[] = [];
   const isCommand = /^\\[a-zA-Z]+$/.test(separator);
@@ -109,7 +97,6 @@ export function splitTopLevel(src: string, separator: string): string[] {
   return parts;
 }
 
-/** Where an environment's matching \end starts, allowing for nesting. */
 export function findEnd(src: string, from: number, name: string) {
   const escaped = name.replace("*", "\\*");
   const pattern = new RegExp(`\\\\(begin|end)\\{${escaped}\\}`, "g");
@@ -122,7 +109,6 @@ export function findEnd(src: string, from: number, name: string) {
   return -1;
 }
 
-/** Where the inline maths starting at `from` ends, or -1. */
 export function findDollar(src: string, from: number) {
   const blank = src.slice(from).search(/\n[ \t]*\n/);
   const limit = blank < 0 ? src.length : from + blank;
@@ -144,7 +130,6 @@ export function findDollar(src: string, from: number) {
 const MAX_EXPANSIONS = 5_000;
 const MAX_EXPANDED_LENGTH = 500_000;
 
-/** The document's own \newcommand definitions. */
 export class Macros {
   private defined = new Map<string, Macro>();
   private expansions = 0;
@@ -158,7 +143,6 @@ export class Macros {
     this.defined.set(name, macro);
   }
 
-  /** Reads a macro's arguments at the cursor, and puts its body there. */
   expandAt(cursor: Cursor, macro: Macro) {
     const args: string[] = [];
     if (macro.fallback !== undefined) {
@@ -184,7 +168,6 @@ export class Macros {
     cursor.pos = 0;
   }
 
-  /** Expands every macro in a piece of maths, ready for KaTeX. */
   expandAll(src: string): string {
     if (this.defined.size === 0) return src;
     const cursor = { src, pos: 0 };

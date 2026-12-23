@@ -28,13 +28,11 @@ function finishedLines(source: string) {
   return lines.includes("\\begin{align*}") ? `${lines}\\end{align*}` : lines;
 }
 
-/** The app's own renderer, so what visitors see here is what they get. */
 export function LandingDemo() {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.25 });
   const reducedMotion = usePrefersReducedMotion();
   const [typed, setTyped] = useState(QUESTION.length);
-  // Set once the visitor takes over.
   const [edited, setEdited] = useState<string | null>(null);
 
   const typing = edited === null && typed < SOLVED.length;

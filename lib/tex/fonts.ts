@@ -1,13 +1,11 @@
-// LaTeX's ordinary bullets, the euro sign and everything under
-// \usepackage[T1]{fontenc} use the EC and TC fonts. The engine has them only in
-// a 60 MB bundle, and doesn't tell pdfTeX about it. Latin Modern is the same
-// design and is already loaded, so draw them with that.
+// Bullets, the euro sign and \usepackage[T1]{fontenc} use the EC and TC fonts,
+// which the engine only has in a 60 MB bundle. Latin Modern is the same design
+// and already loaded, so use that.
 
 const SIZES = [
   500, 600, 700, 800, 900, 1000, 1095, 1200, 1440, 1728, 2074, 2488, 2986, 3583,
 ];
 
-/** EC family: the Latin Modern font, and the point sizes it's drawn for. */
 const LATIN_MODERN: Record<string, [name: string, sizes: number[]]> = {
   rm: ["lmr", [5, 6, 7, 8, 9, 10, 12, 17]],
   bx: ["lmbx", [5, 6, 7, 8, 9, 10, 12]],
@@ -31,7 +29,7 @@ const LATIN_MODERN: Record<string, [name: string, sizes: number[]]> = {
   vi: ["lmvtlo", [10]],
 };
 
-// Latin Modern has no bold small capitals, so these do need the big bundle.
+// Latin Modern has no bold small capitals.
 const CM_SUPER = ["xc", "oc"];
 
 const ENCODINGS = [
@@ -58,7 +56,7 @@ const mapLines = SIZES.flatMap((size) => {
   ];
 });
 
-/** TeX that sets this up. It has to run after the preamble. */
+/** Has to run after the preamble, which the engine caches without it. */
 export const FONT_SETUP = `\\ifdefined\\pdfmapline${mapLines
   .map((line) => `\\pdfmapline{=${line}}`)
   .join("")}\\fi{}`;

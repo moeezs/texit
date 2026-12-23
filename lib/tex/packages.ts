@@ -1,5 +1,3 @@
-// The package each command or environment comes from, for the ones people
-// often use without loading it.
 const PROVIDES: Record<string, string> = {
   amsmath:
     "align align* aligned gather gather* gathered multline multline* split cases matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix alignat alignat* flalign flalign* equation* subequations text dfrac tfrac binom dbinom tbinom operatorname DeclareMathOperator eqref intertext substack boxed tag iint iiint implies impliedby iff overset underset numberwithin xrightarrow xleftarrow",
@@ -71,7 +69,6 @@ const INCLUDES: Record<string, string[]> = {
   subcaption: ["caption"],
   fontawesome: ["fontawesome5"],
   chemformula: ["mhchem"],
-  // Classes
   beamer: ["amsmath", "amssymb", "amsthm", "graphicx", "xcolor", "hyperref"],
   amsart: ["amsmath", "amsthm"],
   amsbook: ["amsmath", "amsthm"],
@@ -96,10 +93,8 @@ function loadedPackages(source: string) {
   return loaded;
 }
 
-/** The package that a command or environment comes from, if we know it. */
 export const packageFor = (command: string) => PACKAGE_OF.get(command);
 
-/** Packages that a snippet needs and the document doesn't load. */
 export function missingPackages(source: string, snippet: string) {
   const loaded = loadedPackages(source);
   loadedPackages(snippet).forEach((name) => loaded.add(name));
@@ -107,20 +102,17 @@ export function missingPackages(source: string, snippet: string) {
   for (const [, environment, command] of withoutComments(snippet).matchAll(
     /\\begin\{([^}]+)\}|\\([A-Za-z]+)/g,
   )) {
-    const name = packageFor(environment ?? command);
+    const used = environment ?? command;
+    const name = packageFor(used);
     if (!name || loaded.has(name)) continue;
     const defined = new RegExp(
-      `\\\\(?:(?:re)?new(?:command|environment|theorem)|def|DeclareMathOperator)\\*?\\s*\\{?\\\\?${environment ?? command}\\b`.replace(
-        /\*(?=\\b$)/,
-        "\\*",
-      ),
+      `\\\\(?:(?:re)?new(?:command|environment|theorem)|def|DeclareMathOperator)\\*?\\s*\\{?\\\\?${used.replace("*", "\\*")}(?![A-Za-z*])`,
     );
     if (!defined.test(source) && !defined.test(snippet)) missing.add(name);
   }
   return [...missing];
 }
 
-/** Where to load more packages. Null if the document has no preamble. */
 export function addPackages(source: string, names: string[]) {
   const begin = source.search(/^[^%\n]*\\begin\{document\}/m);
   const preamble = begin < 0 ? source : source.slice(0, begin);

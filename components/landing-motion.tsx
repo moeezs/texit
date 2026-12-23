@@ -25,7 +25,6 @@ export function LandingMotion({ children }: { children: React.ReactNode }) {
   return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
 }
 
-/** A line drawn with the red pen. Each path follows the one before it. */
 export function PenMark({
   paths,
   viewBox,
@@ -114,7 +113,6 @@ export function Headline() {
   );
 }
 
-/** A note in the red pen, written from left to right. */
 export function PenNote({
   children,
   className,
@@ -149,7 +147,6 @@ export function PenNote({
   );
 }
 
-/** A few words with a pen mark that is drawn when they scroll into view. */
 export function Marked({
   children,
   mark,
@@ -183,7 +180,6 @@ export function Marked({
   );
 }
 
-/** A request and its answer: the rule is drawn, then the answer is written. */
 export function ExampleRow({
   ask,
   children,

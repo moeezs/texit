@@ -30,9 +30,3 @@ $$\\begin{bmatrix} 1 & 0 & 0 \\\\ 0 & 1 & 0 \\\\ 0 & 0 & 1 \\end{bmatrix}$$
 
 export const WELCOME_MESSAGE =
   "I can see your document, so ask me to fix something, add to it or explain an error. You can also paste or drop in a photo of your handwritten work.";
-
-export function buildMockAssistantResponse(prompt: string) {
-  const trimmedPrompt = prompt.trim();
-
-  return `I saved your request and drafted a LaTeX snippet for it:\n\`\`\`latex\n% Prompt: ${trimmedPrompt}\n${trimmedPrompt ? `% TODO: replace this placeholder with generated LaTeX for "${trimmedPrompt}"` : "% TODO: replace this placeholder with generated LaTeX"}\n\`\`\`\nYou can refine this prompt further or edit the source directly.`;
-}

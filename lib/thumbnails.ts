@@ -1,5 +1,3 @@
-// Small pictures of each document's first page, for the dashboard. They stay
-// in this browser, so they cost the server nothing.
 const CACHE = "texit-thumbnails";
 const WIDTH = 480;
 
@@ -22,7 +20,6 @@ export async function saveThumbnail(projectId: string, page: HTMLCanvasElement) 
   await cache.put(keyFor(projectId), new Response(blob));
 }
 
-/** Object URLs of the thumbnails we have, by project. */
 export async function loadThumbnails(projectIds: string[]) {
   const found: Record<string, string> = {};
   if (!("caches" in window)) return found;
@@ -36,7 +33,11 @@ export async function loadThumbnails(projectIds: string[]) {
   return found;
 }
 
-/** They show what's in the documents, so they go when someone signs out. */
+export async function deleteThumbnail(projectId: string) {
+  if (!("caches" in window)) return;
+  await (await caches.open(CACHE)).delete(keyFor(projectId));
+}
+
 export async function clearThumbnails() {
   if ("caches" in window) await caches.delete(CACHE).catch(() => {});
 }

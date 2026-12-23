@@ -7,7 +7,6 @@ const RETRY_DELAY_MS = 5000;
 // Browsers refuse larger bodies on requests that outlive the page.
 const MAX_KEEPALIVE_BYTES = 60_000;
 
-/** Saves the document as it changes, retrying until the server has it. */
 export function useAutosave(projectId: string, content: string) {
   const [savedContent, setSavedContent] = useState(content);
   const [failed, setFailed] = useState(false);
@@ -19,7 +18,6 @@ export function useAutosave(projectId: string, content: string) {
     latest.current = { projectId, content, savedContent };
   });
 
-  /** Tells the hook what the server already has. */
   const markSaved = useCallback((value: string) => {
     latest.current.savedContent = value;
     setSavedContent(value);
@@ -63,7 +61,6 @@ export function useAutosave(projectId: string, content: string) {
     return () => clearTimeout(timeout);
   }, [content, dirty, saving, failed, saveNow]);
 
-  // Closing the tab, or switching away from it.
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -81,7 +78,6 @@ export function useAutosave(projectId: string, content: string) {
     };
   }, [dirty, saveNow]);
 
-  // Going to another page of the app.
   useEffect(() => () => void saveNow(), [saveNow]);
 
   const saveStatus: SaveStatus = !dirty ? "saved" : failed ? "error" : "saving";

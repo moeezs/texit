@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { loadPdfjs } from "@/lib/pdfjs";
 
-/** Screen pixels per PDF point, at 100%. */
 const PIXELS_PER_POINT = 96 / 72;
 // Safari can't draw larger canvases.
 const MAX_CANVAS_PIXELS = 16_000_000;
@@ -19,7 +18,6 @@ interface LoadedPdf {
   sizes: PageSize[];
 }
 
-/** The links on a page, as elements to lay over it. */
 async function drawLinks(
   pdf: PDFDocumentProxy,
   page: PDFPageProxy,
@@ -142,7 +140,6 @@ function Page({
       onDraw?.(canvas);
     };
 
-    // It rejects when a newer version takes over.
     draw().catch((error) => {
       if (!cancelled) console.error("Couldn't draw the page", error);
     });
@@ -166,7 +163,6 @@ function Page({
   );
 }
 
-/** Shows a PDF as sheets of paper. */
 export default function PdfView({
   data,
   zoom,
@@ -175,9 +171,7 @@ export default function PdfView({
 }: {
   data: Uint8Array<ArrayBuffer>;
   zoom: number;
-  /** Told how wide the first page is at 100%, in pixels. */
   onPageWidth: (width: number) => void;
-  /** Given the first page each time it's drawn. */
   onFirstPage: (page: HTMLCanvasElement) => void;
 }) {
   const [pdf, setPdf] = useState<LoadedPdf | null>(null);
@@ -188,6 +182,7 @@ export default function PdfView({
 
   useEffect(() => {
     let cancelled = false;
+    let shown = false;
     let close = () => {};
 
     const load = async () => {
@@ -206,6 +201,7 @@ export default function PdfView({
       );
       if (cancelled) return;
       onPageWidth(sizes[0].width * PIXELS_PER_POINT);
+      shown = true;
       setPdf({ document, sizes });
     };
 
@@ -214,9 +210,11 @@ export default function PdfView({
     });
     return () => {
       cancelled = true;
-      close();
+      if (!shown) close();
     };
   }, [data, onPageWidth]);
+
+  useEffect(() => () => void pdf?.document.loadingTask.destroy(), [pdf]);
 
   return (
     <div ref={listRef} className="flex flex-col items-center gap-8">

@@ -13,7 +13,6 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// The red pen's handwriting.
 const reenie = Reenie_Beanie({
   variable: "--font-reenie",
   weight: "400",

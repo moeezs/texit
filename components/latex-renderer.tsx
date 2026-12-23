@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { renderLatex } from "@/lib/latex/render";
 
-/** Typesets LaTeX source with KaTeX and our own layout. No TeX install. */
 export default function LatexRenderer({ content }: { content: string }) {
   const html = useMemo(() => renderLatex(content), [content]);
 

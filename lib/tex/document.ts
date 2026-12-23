@@ -9,13 +9,8 @@ const withFonts = (document: string) =>
     (begin) => begin + FONT_SETUP,
   );
 
-/**
- * Makes source into a whole document, so notes without a preamble still
- * compile. Anything added goes on the first line, to keep the line numbers in
- * error messages right. Null if there's nothing to print.
- */
+/** Adds only to existing lines, so line numbers in errors stay right. */
 export function toDocument(source: string) {
-  if (!source.trim()) return null;
   const has = (command: string) =>
     new RegExp(`^(?:[^%\\n]|\\\\%)*\\\\${command}`, "m").test(source);
   if (has("documentclass")) return withFonts(source);
@@ -28,7 +23,6 @@ export function toDocument(source: string) {
   );
 }
 
-/** Whether there's anything between \begin{document} and \end{document}. */
 export function isBlank(source: string) {
   const body =
     source.match(/\\begin\{document\}([\s\S]*?)(?:\\end\{document\}|$)/)?.[1] ??

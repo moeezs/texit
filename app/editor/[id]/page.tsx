@@ -56,7 +56,6 @@ interface ChatMessage {
   content: string;
   metadata?: {
     attachments?: { id?: string; name: string; type: string; url?: string }[];
-    /** The selected source that a reply was asked to change. */
     replaces?: string;
   };
 }
@@ -164,7 +163,6 @@ function SnippetBox({
   );
 }
 
-/** A small switch between two or three views. */
 function Segments<T extends string>({
   label,
   value,
@@ -220,10 +218,8 @@ function SaveIndicator({
   );
 }
 
-/** US Letter, until the first PDF says otherwise. */
 const DEFAULT_PAGE_WIDTH = 816;
 
-/** Says what's wrong with the document, over the last version that worked. */
 function ProblemBar({
   problem,
   stale,
@@ -278,13 +274,11 @@ export default function EditorPage() {
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showLeftPanel, setShowLeftPanel] = useState(true);
-  // Null until the user picks a zoom; until then the page fits the pane.
   const [chosenZoom, setChosenZoom] = useState<number | null>(null);
   const [paneWidth, setPaneWidth] = useState(0);
   const [pageWidth, setPageWidth] = useState(DEFAULT_PAGE_WIDTH);
   const pdfZoom =
     chosenZoom ?? (paneWidth ? Math.min(1, paneWidth / pageWidth) : 1);
-  // Phones show the source or the page, never both.
   const [mobilePane, setMobilePane] = useState<"write" | "page">("write");
   const previewPaneRef = useRef<HTMLDivElement>(null);
   const [projectId, setProjectId] = useState(
@@ -307,8 +301,6 @@ export default function EditorPage() {
     },
   ]);
   const { saveStatus, saveNow, markSaved } = useAutosave(projectId, latexCode);
-  // The page pane is hidden on phones until it's asked for, and LaTeX is a
-  // large download.
   const { pdf, problem, offline, busy, compile } = usePdf(
     latexCode,
     !loadingProject && paneWidth > 0,
@@ -724,7 +716,6 @@ export default function EditorPage() {
     const data = await compile();
     setExporting(false);
     if (!data) {
-      // The page pane says what's wrong.
       setMobilePane("page");
       return;
     }
@@ -753,11 +744,9 @@ export default function EditorPage() {
   const handleShowLine = (line: number) => {
     setMobilePane("write");
     setShowLeftPanel(true);
-    // Once the source is on screen.
     requestAnimationFrame(() => editorRef.current?.goToLine(line));
   };
 
-  /** Makes an edit, and loads any packages the new text needs. */
   const handleEdit = (edit: Edit) => {
     const packages =
       edit.kind === "document"

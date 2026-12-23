@@ -19,7 +19,6 @@ export async function GET() {
     .select({
       id: projects.id,
       title: projects.title,
-      // Enough to fill the page thumbnail on the dashboard.
       snippet: sql<string>`substr(${projects.latexContent}, 1, 1500)`,
       updatedAt: projects.updatedAt,
       createdAt: projects.createdAt,

@@ -12,7 +12,6 @@
   }
 }
 
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -52,8 +51,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Ink on warm paper, with one red pen. Sheets are the brightest surface and
-   lie on the desk, which is the darkest. */
 :root {
   --background: oklch(0.962 0.009 98);
   --foreground: oklch(0.21 0.008 80);
@@ -80,7 +77,6 @@
   color-scheme: light;
 }
 
-/* The grain of the paper. */
 @utility grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .2 0 0 0 0 .1 0 0 0 .5 -.17'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
 }
@@ -105,10 +101,6 @@
     @apply font-sans;
   }
 }
-
-/* ===== Typeset documents =====
-   Sizes are in em, so one font size scales a whole page: the editor, the PDF
-   and the small page thumbnails all share these rules. */
 
 .latex-preview {
   font-family: var(--font-tex);
@@ -167,14 +159,12 @@
   text-align: left;
 }
 
-/* Source we couldn't use, so it's easy to find and fix. */
 .latex-error {
   color: var(--pen);
   font-family: var(--font-geist-mono), monospace;
   font-size: 0.85em;
 }
 
-/* A thumbnail shows only the start of a document, so its end is missing. */
 .page-thumbnail .latex-error {
   display: none;
 }
@@ -270,7 +260,6 @@
   font-weight: 700;
 }
 
-/* Labels hang to the left of their item, as in LaTeX. */
 .latex-list {
   list-style: none;
   padding-left: 2.2em;
@@ -475,7 +464,6 @@
   font-size: 0.85em;
 }
 
-/* A page is 816px wide, so these match the PDF at any width. */
 .page-thumbnail {
   container-type: inline-size;
 }
@@ -488,7 +476,6 @@
   font-size: 2.4cqw;
 }
 
-/* Borders can't get thinner than a pixel, so make them lighter instead. */
 .page-thumbnail .latex-tabular td {
   border-color: var(--input);
 }
@@ -529,7 +516,6 @@
   background: color-mix(in oklab, var(--pen) 25%, transparent);
 }
 
-/* The landing page's example answers */
 .landing-example .katex-display,
 .landing-example .katex-display > .katex {
   text-align: left;

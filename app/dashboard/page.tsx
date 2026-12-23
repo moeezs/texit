@@ -34,7 +34,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
-import { clearThumbnails, loadThumbnails } from "@/lib/thumbnails";
+import {
+  clearThumbnails,
+  deleteThumbnail,
+  loadThumbnails,
+} from "@/lib/thumbnails";
 
 interface ProjectCard {
   id: string;
@@ -43,7 +47,6 @@ interface ProjectCard {
   updatedAt: string;
 }
 
-/** The first page, or a rough idea of it until it's been opened here. */
 function Thumbnail({ project, src }: { project: ProjectCard; src?: string }) {
   if (src) {
     return (
@@ -54,7 +57,6 @@ function Thumbnail({ project, src }: { project: ProjectCard; src?: string }) {
       />
     );
   }
-  // A long preamble fills the whole snippet, and there's nothing to show.
   const onlyPreamble =
     project.snippet.includes("\\documentclass") &&
     !project.snippet.includes("\\begin{document}");
@@ -153,6 +155,11 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [router]);
+
+  useEffect(
+    () => () => Object.values(thumbnails).forEach(URL.revokeObjectURL),
+    [thumbnails],
+  );
 
   const filteredProjects = useMemo(() => {
     if (!searchQuery.trim()) return projects;
@@ -259,6 +266,7 @@ export default function DashboardPage() {
     setActionLoading(false);
 
     if (response.ok) {
+      void deleteThumbnail(id);
       setProjects(projects.filter((p) => p.id !== id));
       setDeleteProjectId(null);
     } else {

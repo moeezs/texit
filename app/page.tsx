@@ -44,7 +44,6 @@ function StartButton() {
   );
 }
 
-/** The folded corner behind the hero: graph paper with a ruler along the edge. */
 function FoldedCorner() {
   return (
     <div

@@ -94,7 +94,6 @@ function Sheet({
   );
 }
 
-/** Marked homework. It drops onto the page, then tilts back as you scroll. */
 export function HeroSheet() {
   const reducedMotion = usePrefersReducedMotion();
   const { scrollY } = useScroll();
@@ -165,7 +164,6 @@ function FannedSheet({
   );
 }
 
-/** Three finished pages that spread across the desk as they scroll in. */
 export function FannedSheets() {
   const ref = useRef<HTMLDivElement>(null);
   const reducedMotion = usePrefersReducedMotion();

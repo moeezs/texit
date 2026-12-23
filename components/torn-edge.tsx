@@ -6,7 +6,6 @@ const noise = (n: number) => {
   return x - Math.floor(x);
 };
 
-/** Slow waves for the tear, plus small nicks for the fibres. */
 function tear(seed: number, offset: number, roughness: number) {
   const points = Array.from({ length: STEPS + 1 }, (_, i) => {
     const wave =
@@ -17,7 +16,6 @@ function tear(seed: number, offset: number, roughness: number) {
   return `M0 60 L${points.join(" L")} L1440 60 Z`;
 }
 
-/** Sits on top of a section, so the section looks torn along its top edge. */
 export function TornEdge({
   seed,
   className,
@@ -32,7 +30,6 @@ export function TornEdge({
       preserveAspectRatio="none"
       className={`absolute inset-x-0 bottom-full -mb-px h-9 w-full sm:h-14 ${className}`}
     >
-      {/* The white core that shows where paper rips */}
       <path d={tear(seed, -8, 6)} className="fill-sheet" />
       <path d={tear(seed, 0, 4)} fill="currentColor" />
     </svg>

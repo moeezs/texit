@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -27,7 +26,6 @@ import {
 import {
   searchKeymap,
   highlightSelectionMatches,
-  openSearchPanel,
 } from "@codemirror/search";
 import {
   autocompletion,
@@ -86,22 +84,17 @@ interface Change {
 }
 
 export interface CodeEditorHandle {
-  /** Makes a change, with any others it needs, which one undo takes back. */
   edit: (change: Change, others?: Change[]) => void;
-  /** Puts the cursor on a line, counted from 1. */
   goToLine: (line: number) => void;
 }
 
 interface CodeEditorProps {
   value: string;
   onChange: (value: string) => void;
-  /** Where the cursor or selection is. */
   onSelect?: (selection: { from: number; to: number }) => void;
   ref?: Ref<CodeEditorHandle>;
 }
 
-// Ink on paper, like the rest of the app. Commands are in red pen, and maths
-// and environment names in blue.
 const paperTheme = EditorView.theme({
   "&": {
     backgroundColor: "transparent",
@@ -128,7 +121,6 @@ const paperTheme = EditorView.theme({
     padding: "0 6px 0 0",
     minWidth: "40px",
     fontSize: "12px",
-    // The height of a line of source, so the numbers line up with it.
     lineHeight: "24.5px",
   },
   ".cm-activeLine": {
@@ -250,12 +242,6 @@ export default function CodeEditor({
     [],
   );
 
-  const openFind = useCallback(() => {
-    if (viewRef.current) {
-      openSearchPanel(viewRef.current);
-    }
-  }, []);
-
   useEffect(() => {
     if (!containerRef.current) return;
 
@@ -323,14 +309,6 @@ export default function CodeEditor({
       });
     }
   }, [value]);
-
-  // Expose openFind to parent
-  useEffect(() => {
-    const el = containerRef.current;
-    if (el) {
-      (el as HTMLDivElement & { openFind?: () => void }).openFind = openFind;
-    }
-  }, [openFind]);
 
   return (
     <div

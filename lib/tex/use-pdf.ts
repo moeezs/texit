@@ -6,16 +6,12 @@ import { isBlank } from "./document";
 const TYPING_PAUSE_MS = 400;
 
 export interface PdfState {
-  /** The last version that compiled. */
   pdf: Uint8Array<ArrayBuffer> | null;
-  /** What's wrong with the newest version. */
   problem: TexProblem | null;
-  /** LaTeX itself couldn't be loaded. */
   offline: boolean;
   busy: boolean;
 }
 
-/** Keeps a PDF of the source up to date, while `enabled`. */
 export function usePdf(source: string, enabled: boolean) {
   const [state, setState] = useState<PdfState>({
     pdf: null,
@@ -31,10 +27,8 @@ export function usePdf(source: string, enabled: boolean) {
     latest.current = source;
   }, [source]);
 
-  /** Compiles the newest source, and gives its PDF, or null if it has errors. */
   const compile = useCallback(async () => {
     running.current ??= (async () => {
-      // The source may change while an older version is compiling.
       while (compiled.current?.source !== latest.current) {
         const current = latest.current;
         if (isBlank(current)) {

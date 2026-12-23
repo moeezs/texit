@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 
-/** The bar at the top of every page except the editor. */
 export function AppHeader({
   home,
   children,

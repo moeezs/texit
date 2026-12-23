@@ -160,7 +160,6 @@ export async function POST(request: Request, context: Context) {
     })
     .returning();
 
-  // From the editor, not the database, so it includes unsaved changes.
   const document = toOpenDocument(body?.document);
   let reply: string;
   let cutOff: boolean;

@@ -1,4 +1,3 @@
-/** Commands that stand for a character in ordinary text. */
 export const SYMBOLS: Record<string, string> = {
   ldots: "…",
   dots: "…",
@@ -56,7 +55,6 @@ export const SYMBOLS: Record<string, string> = {
   LaTeX: '<span class="latex-logo">L<sup>a</sup>T<span>e</span>X</span>',
 };
 
-/** Accent commands and the combining character each one adds. */
 export const ACCENTS: Record<string, string> = {
   "`": "\u0300",
   "'": "\u0301",
@@ -88,7 +86,6 @@ export const SIZES: Record<string, number> = {
   Huge: 2.49,
 };
 
-/** Page setup that makes no difference here, with how many arguments to skip. */
 export const IGNORED: Record<string, number> = {
   documentclass: 1,
   usepackage: 1,
@@ -169,7 +166,6 @@ export const IGNORED: Record<string, number> = {
   smallbreak: 0,
 };
 
-/** Theorem-like environments that work without a \newtheorem. */
 export const THEOREMS: Record<string, "plain" | "upright"> = {
   theorem: "plain",
   lemma: "plain",
