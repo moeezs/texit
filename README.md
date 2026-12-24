@@ -145,7 +145,3 @@ Every push to `main` then deploys automatically.
 - `migrations` has the database, and `wrangler.jsonc` has the Cloudflare setup.
 
 </details>
-
-## License
-
-MIT
