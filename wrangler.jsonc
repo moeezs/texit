@@ -9,7 +9,7 @@
     {
       "binding": "DB",
       "database_name": "texit",
-      // Placeholder. `npm run build:cloudflare` fills in D1_DATABASE_ID.
+      // Placeholder. `pnpm run build:cloudflare` fills in D1_DATABASE_ID.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
