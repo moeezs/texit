@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+  # Only sets up a mock service worker, which this project does not use.
+  msw: false
+  unrs-resolver: true
+  workerd: true

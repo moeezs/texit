@@ -80,12 +80,12 @@ Your pages are made by real pdfLaTeX, running in your browser. The rest needs a 
 
 ## Run it yourself
 
-You need [Node.js](https://nodejs.org), a free [Groq key](https://console.groq.com/keys) and a [Google OAuth client](https://console.cloud.google.com/apis/credentials).
+You need [Node.js](https://nodejs.org), [pnpm](https://pnpm.io/installation), a free [Groq key](https://console.groq.com/keys) and a [Google OAuth client](https://console.cloud.google.com/apis/credentials).
 
 ```bash
 git clone https://github.com/moeezs/texit.git
 cd texit
-npm install
+pnpm install
 cp .dev.vars.example .dev.vars
 ```
 
@@ -94,17 +94,17 @@ cp .dev.vars.example .dev.vars
 3. **Start it,** then open [localhost:5173](http://localhost:5173).
 
 ```bash
-npm run db:migrate
-npm run dev
+pnpm run db:migrate
+pnpm run dev
 ```
 
-| Command               | What it does                                               |
-| --------------------- | ---------------------------------------------------------- |
-| `npm test`            | Runs the tests                                             |
-| `npm run lint`        | Checks the code                                            |
-| `npm run preview`     | Runs the production build in the Workers runtime           |
-| `npm run db:generate` | Writes a migration after you change `lib/db/schema.ts`     |
-| `npm run db:migrate`  | Applies migrations to your local database                  |
+| Command                | What it does                                           |
+| ---------------------- | ------------------------------------------------------ |
+| `pnpm test`            | Runs the tests                                         |
+| `pnpm run lint`        | Checks the code                                        |
+| `pnpm run preview`     | Runs the production build in the Workers runtime       |
+| `pnpm run db:generate` | Writes a migration after you change `lib/db/schema.ts` |
+| `pnpm run db:migrate`  | Applies migrations to your local database              |
 
 ## Put it online
 
@@ -116,8 +116,8 @@ TeXit runs on Cloudflare Workers. The database id and site address are set in th
 
 1. **Make the storage.** Create a D1 database named `texit` and an R2 bucket named `texit-assets`. Run `migrations/0000_init.sql` on the database.
 2. **Connect the repo.** Under **Workers & Pages**, create an application from your GitHub repo, named `texit`:
-   - Build command: `npm run build:cloudflare`
-   - Deploy command: `npx opennextjs-cloudflare deploy`
+   - Build command: `pnpm run build:cloudflare`
+   - Deploy command: `pnpm exec opennextjs-cloudflare deploy`
    - Build variable: `D1_DATABASE_ID`
 3. **Add the secrets.** In the Worker's **Settings > Variables and Secrets**, add `BETTER_AUTH_URL` (the site address, such as `https://example.com`), `BETTER_AUTH_SECRET` (a new value, not the local one), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GROQ_API`.
 4. **Add your domain.** Set it under **Settings > Domains & Routes**, and add `https://<your address>/api/auth/callback/google` to the Google OAuth client.
